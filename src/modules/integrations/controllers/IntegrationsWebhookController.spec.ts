@@ -255,7 +255,13 @@ describe('IntegrationsWebhookController', () => {
 
   it('deve retornar configurações da organização em getSettings', async () => {
     mockPoolQuery.mockResolvedValue({
-      rows: [{ evolution_instance: 'igreja-1', n8n_webhook_url: 'https://n8n.org/hook' }],
+      rows: [
+        {
+          evolution_instance: 'igreja-1',
+          n8n_webhook_url: 'https://n8n.org/hook',
+          whatsapp_settings: { schedule_created: true, reminders_24h: false },
+        },
+      ],
     });
 
     const req = {
@@ -265,27 +271,44 @@ describe('IntegrationsWebhookController', () => {
     await controller.getSettings(req, mockResponse as Response);
 
     expect(mockStatus).toHaveBeenCalledWith(200);
-    expect(mockJson).toHaveBeenCalledWith({
-      evolution_instance: 'igreja-1',
-      n8n_webhook_url: 'https://n8n.org/hook',
-    });
+    expect(mockJson).toHaveBeenCalledWith(
+      expect.objectContaining({
+        evolution_instance: 'igreja-1',
+        n8n_webhook_url: 'https://n8n.org/hook',
+        whatsapp_settings: expect.objectContaining({ schedule_created: true, reminders_24h: false }),
+      })
+    );
   });
 
   it('deve atualizar configurações da organização em updateSettings', async () => {
     mockPoolQuery.mockResolvedValue({
-      rows: [{ evolution_instance: 'igreja-2', n8n_webhook_url: 'https://n8n.org/hook2' }],
+      rows: [
+        {
+          evolution_instance: 'igreja-2',
+          n8n_webhook_url: 'https://n8n.org/hook2',
+          whatsapp_settings: { schedule_created: false, reminders_24h: true },
+        },
+      ],
     });
 
     const req = {
       user: { id: 'usr-1', organization_id: 'org-1', role: 'admin', is_super_admin: false },
-      body: { evolution_instance: 'igreja-2', n8n_webhook_url: 'https://n8n.org/hook2' },
+      body: {
+        evolution_instance: 'igreja-2',
+        n8n_webhook_url: 'https://n8n.org/hook2',
+        whatsapp_settings: { schedule_created: false, reminders_24h: true },
+      },
     } as unknown as Request;
 
     await controller.updateSettings(req, mockResponse as Response);
 
     expect(mockStatus).toHaveBeenCalledWith(200);
     expect(mockJson).toHaveBeenCalledWith(
-      expect.objectContaining({ evolution_instance: 'igreja-2', n8n_webhook_url: 'https://n8n.org/hook2' })
+      expect.objectContaining({
+        evolution_instance: 'igreja-2',
+        n8n_webhook_url: 'https://n8n.org/hook2',
+        whatsapp_settings: expect.objectContaining({ schedule_created: false, reminders_24h: true }),
+      })
     );
   });
 
@@ -335,5 +358,26 @@ describe('IntegrationsWebhookController', () => {
         base64: 'data:image/png;base64,QR123',
       })
     );
+  });
+
+  it('deve gerar instância automática para organização sem evolution_instance em connectEvolution', async () => {
+    const { evolutionService } = require('../services/EvolutionService');
+    evolutionService.connectInstance.mockResolvedValue({
+      configured: true,
+      instance: 'maestro_550e8400e29b',
+      base64: 'data:image/png;base64,QR_AUTO',
+    });
+    mockPoolQuery
+      .mockResolvedValueOnce({ rows: [{ evolution_instance: null }] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    const req = {
+      user: { id: 'usr-1', organization_id: '550e8400-e29b-41d4-a716-446655440000', role: 'admin', is_super_admin: false },
+    } as unknown as Request;
+
+    await controller.connectEvolution(req, mockResponse as Response);
+
+    expect(evolutionService.connectInstance).toHaveBeenCalledWith({ instance: 'maestro_550e8400e29b' });
+    expect(mockStatus).toHaveBeenCalledWith(200);
   });
 });

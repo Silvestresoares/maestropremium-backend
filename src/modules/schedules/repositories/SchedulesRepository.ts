@@ -127,6 +127,7 @@ export class SchedulesRepository {
       WHERE e.date_time >= NOW()
         AND e.date_time <= NOW() + ($1 || ' hours')::INTERVAL
         AND s.status IN ('pendente', 'confirmado')
+        AND COALESCE((o.whatsapp_settings->>'reminders_24h')::boolean, true) = true
       ORDER BY e.date_time ASC;
     `;
     const result = await pool.query(query, [String(hours)]);

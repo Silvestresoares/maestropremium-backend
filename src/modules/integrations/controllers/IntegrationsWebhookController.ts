@@ -26,6 +26,24 @@ const sendSongPdfSchema = z.object({
   caption: z.string().optional(),
 });
 
+const DEFAULT_WHATSAPP_SETTINGS = {
+  schedule_created: true,
+  event_team_added: true,
+  setlist_updated: true,
+  user_invited: true,
+  reminders_24h: true,
+};
+
+const whatsappSettingsSchema = z
+  .object({
+    schedule_created: z.boolean().optional(),
+    event_team_added: z.boolean().optional(),
+    setlist_updated: z.boolean().optional(),
+    user_invited: z.boolean().optional(),
+    reminders_24h: z.boolean().optional(),
+  })
+  .optional();
+
 const updateSettingsSchema = z.object({
   evolution_instance: z.string().max(255).nullable().optional(),
   n8n_webhook_url: z
@@ -34,6 +52,7 @@ const updateSettingsSchema = z.object({
     .nullable()
     .optional()
     .or(z.literal('')),
+  whatsapp_settings: whatsappSettingsSchema,
 });
 
 function isAuthorizedWebhook(request: Request): boolean {
@@ -188,13 +207,14 @@ export class IntegrationsWebhookController {
     }
 
     const result = await pool.query(
-      'SELECT evolution_instance, n8n_webhook_url FROM organizations WHERE id = $1 LIMIT 1;',
+      'SELECT evolution_instance, n8n_webhook_url, whatsapp_settings FROM organizations WHERE id = $1 LIMIT 1;',
       [organizationId]
     );
     const row = result.rows[0] || {};
     return response.status(200).json({
       evolution_instance: row.evolution_instance || null,
       n8n_webhook_url: row.n8n_webhook_url || null,
+      whatsapp_settings: { ...DEFAULT_WHATSAPP_SETTINGS, ...(row.whatsapp_settings || {}) },
     });
   }
 
@@ -212,15 +232,25 @@ export class IntegrationsWebhookController {
       });
     }
 
+    const hasInstance = parsed.data.evolution_instance !== undefined;
+    const hasWebhook = parsed.data.n8n_webhook_url !== undefined;
+    const hasWhatsappSettings = parsed.data.whatsapp_settings !== undefined;
+
     const instance = parsed.data.evolution_instance?.trim() || null;
     const webhookUrl = parsed.data.n8n_webhook_url?.trim() || null;
+    const whatsappSettingsJson = hasWhatsappSettings
+      ? JSON.stringify({ ...DEFAULT_WHATSAPP_SETTINGS, ...parsed.data.whatsapp_settings })
+      : null;
 
     const result = await pool.query(
       `UPDATE organizations
-       SET evolution_instance = $1, n8n_webhook_url = $2
-       WHERE id = $3
-       RETURNING evolution_instance, n8n_webhook_url;`,
-      [instance, webhookUrl, organizationId]
+       SET
+         evolution_instance = CASE WHEN $1 THEN $2 ELSE evolution_instance END,
+         n8n_webhook_url = CASE WHEN $3 THEN $4 ELSE n8n_webhook_url END,
+         whatsapp_settings = CASE WHEN $5 THEN $6::jsonb ELSE whatsapp_settings END
+       WHERE id = $7
+       RETURNING evolution_instance, n8n_webhook_url, whatsapp_settings;`,
+      [hasInstance, instance, hasWebhook, webhookUrl, hasWhatsappSettings, whatsappSettingsJson, organizationId]
     );
 
     const row = result.rows[0];
@@ -231,6 +261,7 @@ export class IntegrationsWebhookController {
     return response.status(200).json({
       evolution_instance: row.evolution_instance || null,
       n8n_webhook_url: row.n8n_webhook_url || null,
+      whatsapp_settings: { ...DEFAULT_WHATSAPP_SETTINGS, ...(row.whatsapp_settings || {}) },
     });
   }
 
@@ -279,7 +310,17 @@ export class IntegrationsWebhookController {
 
   async connectEvolution(request: Request, response: Response): Promise<Response> {
     try {
-      const instance = await this.resolveOrganizationEvolutionInstance(request.user?.organization_id);
+      const organizationId = request.user?.organization_id;
+      let instance = await this.resolveOrganizationEvolutionInstance(organizationId);
+
+      if (!instance && organizationId) {
+        instance = `maestro_${organizationId.replace(/-/g, '').slice(0, 12)}`;
+        await pool.query('UPDATE organizations SET evolution_instance = $1 WHERE id = $2;', [
+          instance,
+          organizationId,
+        ]);
+      }
+
       const result = await evolutionService.connectInstance(instance ? { instance } : undefined);
       return response.status(200).json(result);
     } catch (error: unknown) {
