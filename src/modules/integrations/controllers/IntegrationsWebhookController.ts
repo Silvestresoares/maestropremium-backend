@@ -260,18 +260,30 @@ export class IntegrationsWebhookController {
     return response.status(200).json(dispatchResult);
   }
 
+  private async resolveOrganizationEvolutionInstance(organizationId?: string): Promise<string | undefined> {
+    if (!organizationId) return undefined;
+    const res = await pool.query('SELECT evolution_instance FROM organizations WHERE id = $1 LIMIT 1;', [organizationId]);
+    return res.rows[0]?.evolution_instance || undefined;
+  }
+
   async getEvolutionStatus(request: Request, response: Response): Promise<Response> {
     try {
-      let instance: string | undefined;
-      const organizationId = request.user?.organization_id;
-      if (organizationId) {
-        const res = await pool.query('SELECT evolution_instance FROM organizations WHERE id = $1 LIMIT 1;', [organizationId]);
-        instance = res.rows[0]?.evolution_instance || undefined;
-      }
+      const instance = await this.resolveOrganizationEvolutionInstance(request.user?.organization_id);
       const status = await evolutionService.getConnectionState(instance ? { instance } : undefined);
       return response.status(200).json(status);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Erro ao consultar Evolution API';
+      return response.status(502).json({ configured: true, state: 'error', error: message });
+    }
+  }
+
+  async connectEvolution(request: Request, response: Response): Promise<Response> {
+    try {
+      const instance = await this.resolveOrganizationEvolutionInstance(request.user?.organization_id);
+      const result = await evolutionService.connectInstance(instance ? { instance } : undefined);
+      return response.status(200).json(result);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Erro ao gerar QR Code da Evolution API';
       return response.status(502).json({ configured: true, state: 'error', error: message });
     }
   }

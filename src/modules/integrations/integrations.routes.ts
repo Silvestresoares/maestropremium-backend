@@ -22,6 +22,9 @@ integrationsRoutes.get('/expiring-subscriptions', (req, res) => controller.getEx
 integrationsRoutes.get('/evolution/status', isAuthenticated, isAdmin, (req, res) =>
   controller.getEvolutionStatus(req, res)
 );
+integrationsRoutes.post('/evolution/connect', isAuthenticated, isAdmin, (req, res) =>
+  controller.connectEvolution(req, res)
+);
 integrationsRoutes.get('/settings', isAuthenticated, isAdmin, (req, res) =>
   controller.getSettings(req, res)
 );

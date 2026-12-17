@@ -30,19 +30,75 @@ export class EvolutionService {
       return { configured: false, state: 'unconfigured' };
     }
 
-    const response = await axios.get(
-      `${baseUrl}/instance/connectionState/${encodeURIComponent(instance)}`,
-      {
-        headers: { apikey: apiKey },
-        timeout: 5000,
-      }
-    );
+    try {
+      const response = await axios.get(
+        `${baseUrl}/instance/connectionState/${encodeURIComponent(instance)}`,
+        {
+          headers: { apikey: apiKey },
+          timeout: 5000,
+        }
+      );
 
-    return {
-      configured: true,
-      instance,
-      data: response.data,
-    };
+      return {
+        configured: true,
+        instance,
+        data: response.data,
+      };
+    } catch (error: unknown) {
+      if (axios.isAxiosError(error) && error.response?.status === 404) {
+        return {
+          configured: true,
+          instance,
+          state: 'not_found',
+        };
+      }
+      throw error;
+    }
+  }
+
+  async connectInstance(override?: EvolutionConfig) {
+    const { baseUrl, apiKey, instance } = this.getConfig(override);
+    if (!baseUrl || !apiKey || !instance) {
+      return { configured: false, state: 'unconfigured' };
+    }
+
+    const headers = { apikey: apiKey, 'Content-Type': 'application/json' };
+
+    try {
+      const connectRes = await axios.get(
+        `${baseUrl}/instance/connect/${encodeURIComponent(instance)}`,
+        { headers: { apikey: apiKey }, timeout: 10000 }
+      );
+      return {
+        configured: true,
+        instance,
+        base64: connectRes.data?.base64 || null,
+        code: connectRes.data?.code || null,
+        pairingCode: connectRes.data?.pairingCode || null,
+        data: connectRes.data,
+      };
+    } catch (error: unknown) {
+      if (axios.isAxiosError(error) && error.response?.status === 404) {
+        const createRes = await axios.post(
+          `${baseUrl}/instance/create`,
+          {
+            instanceName: instance,
+            qrcode: true,
+            integration: 'WHATSAPP-BAILEYS',
+          },
+          { headers, timeout: 15000 }
+        );
+        return {
+          configured: true,
+          instance,
+          base64: createRes.data?.qrcode?.base64 || null,
+          code: createRes.data?.qrcode?.code || null,
+          pairingCode: createRes.data?.qrcode?.pairingCode || null,
+          data: createRes.data,
+        };
+      }
+      throw error;
+    }
   }
 
   async sendText(to: string, text: string, override?: EvolutionConfig) {

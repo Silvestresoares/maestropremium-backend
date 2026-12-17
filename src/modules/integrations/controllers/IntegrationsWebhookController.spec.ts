@@ -45,6 +45,7 @@ jest.mock('../../../shared/utils/PuppeteerGenerator', () => ({
 jest.mock('../services/EvolutionService', () => ({
   evolutionService: {
     getConnectionState: jest.fn(),
+    connectInstance: jest.fn(),
     sendMediaBase64: (...args: unknown[]) => mockSendMediaBase64(...args),
   },
 }));
@@ -308,5 +309,31 @@ describe('IntegrationsWebhookController', () => {
       })
     );
     expect(mockStatus).toHaveBeenCalledWith(200);
+  });
+
+  it('deve retornar QR Code ao chamar connectEvolution', async () => {
+    const { evolutionService } = require('../services/EvolutionService');
+    evolutionService.connectInstance.mockResolvedValue({
+      configured: true,
+      instance: 'igreja-1',
+      base64: 'data:image/png;base64,QR123',
+      code: '2@abc',
+    });
+    mockPoolQuery.mockResolvedValue({ rows: [{ evolution_instance: 'igreja-1' }] });
+
+    const req = {
+      user: { id: 'usr-1', organization_id: 'org-1', role: 'admin', is_super_admin: false },
+    } as unknown as Request;
+
+    await controller.connectEvolution(req, mockResponse as Response);
+
+    expect(evolutionService.connectInstance).toHaveBeenCalledWith({ instance: 'igreja-1' });
+    expect(mockStatus).toHaveBeenCalledWith(200);
+    expect(mockJson).toHaveBeenCalledWith(
+      expect.objectContaining({
+        instance: 'igreja-1',
+        base64: 'data:image/png;base64,QR123',
+      })
+    );
   });
 });
