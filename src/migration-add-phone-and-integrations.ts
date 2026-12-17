@@ -14,6 +14,11 @@ async function runMigration() {
     `);
 
     await client.query(`
+      ALTER TABLE users
+      ALTER COLUMN phone TYPE TEXT;
+    `);
+
+    await client.query(`
       CREATE INDEX IF NOT EXISTS idx_users_phone_hash ON users (phone_hash);
     `);
 
