@@ -82,11 +82,11 @@ export class UsersController {
 
   async update(request: Request, response: Response): Promise<Response> {
     const { id } = request.params;
-    const { name, email } = request.body;
+    const { name, email, phone } = request.body;
     const currentUser = request.user;
 
     const updateUserService = new UpdateUserService();
-    const user = await updateUserService.execute(id, name, email, currentUser?.organization_id);
+    const user = await updateUserService.execute(id, name, email, currentUser?.organization_id, phone);
 
     return response.json(user);
   }

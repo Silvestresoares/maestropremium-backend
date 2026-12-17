@@ -23,6 +23,7 @@ services:
       - maestro_uploads:/app/uploads
     networks:
       - maestro-network
+      - evolution_net
     deploy:
       resources:
         limits:
@@ -37,3 +38,6 @@ networks:
   maestro-network:
     name: maestro-network
     driver: bridge
+  evolution_net:
+    external: true
+    name: evolution_net

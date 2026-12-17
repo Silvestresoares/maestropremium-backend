@@ -1,0 +1,43 @@
+{
+  "name": "Maestro Cifras - Retorno de Confirmação de Escala",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "evolution-inbound",
+        "responseMode": "onReceived"
+      },
+      "id": "evolution-webhook",
+      "name": "Webhook Evolution API",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.MAESTRO_API_URL}}/integrations/webhooks/n8n",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-maestro-secret", "value": "={{$env.N8N_WEBHOOK_SECRET}}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"action\": \"schedule_response\",\n  \"schedule_id\": \"{{$json.body.schedule_id}}\",\n  \"status\": \"{{$json.body.text === '1' ? 'confirmado' : 'recusado'}}\"\n}"
+      },
+      "id": "maestro-callback",
+      "name": "Atualizar Escala no Maestro",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [520, 300]
+    }
+  ],
+  "connections": {
+    "Webhook Evolution API": {
+      "main": [[{ "node": "Atualizar Escala no Maestro", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" }
+}

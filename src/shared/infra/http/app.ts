@@ -15,6 +15,7 @@ import { pushRoutes } from '../../../modules/notifications/push.routes';
 import { teamsRoutes } from '../../../modules/teams/teams.routes';
 import { billingRoutes } from '../../../modules/billing/billing.routes';
 import { adminRoutes } from '../../../modules/admin/admin.routes';
+import { integrationsRoutes } from '../../../modules/integrations/integrations.routes';
 import { isAuthenticated } from './middlewares/isAuthenticated';
 import { requireActiveSubscription } from './middlewares/requireActiveSubscription';
 
@@ -44,6 +45,7 @@ app.use('/sessions', sessionsRouter);
 app.use('/push', pushRoutes);
 app.use('/billing', billingRoutes);
 app.use('/super-admin', adminRoutes);
+app.use('/integrations', integrationsRoutes);
 
 // Rota pública para sincronização de calendário (não exige auth)
 app.use('/calendar', calendarRoutes);

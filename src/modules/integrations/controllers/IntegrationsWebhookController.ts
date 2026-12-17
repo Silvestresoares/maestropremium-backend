@@ -1,0 +1,278 @@
+import { Request, Response } from 'express';
+import { z } from 'zod';
+import { pool } from '../../../config/database';
+import { CryptoService } from '../../../shared/utils/CryptoService';
+import { SchedulesRepository } from '../../schedules/repositories/SchedulesRepository';
+import { SongsRepository } from '../../songs/repositories/SongsRepository';
+import { PuppeteerGenerator } from '../../../shared/utils/PuppeteerGenerator';
+import { evolutionService } from '../services/EvolutionService';
+import { automationDispatcher } from '../services/AutomationDispatcher';
+
+const scheduleResponseSchema = z.object({
+  action: z.literal('schedule_response'),
+  schedule_id: z.string().uuid('schedule_id inválido'),
+  status: z.enum(['confirmado', 'recusado']),
+  justification: z.string().max(500).optional(),
+});
+
+const sendSongPdfSchema = z.object({
+  song_id: z.string().uuid('song_id inválido'),
+  organization_id: z.string().uuid('organization_id inválido'),
+  to: z.string().min(8, 'Número de destino obrigatório'),
+  style: z.string().optional().default('cifra-pro'),
+  columns: z.union([z.string(), z.number()]).optional().default('2'),
+  visualTone: z.string().optional(),
+  capo: z.union([z.string(), z.number()]).optional(),
+  caption: z.string().optional(),
+});
+
+const updateSettingsSchema = z.object({
+  evolution_instance: z.string().max(255).nullable().optional(),
+  n8n_webhook_url: z
+    .string()
+    .url('URL do webhook n8n inválida')
+    .nullable()
+    .optional()
+    .or(z.literal('')),
+});
+
+function isAuthorizedWebhook(request: Request): boolean {
+  const expectedSecret = process.env.N8N_WEBHOOK_SECRET;
+  const receivedSecret = request.headers['x-maestro-secret'];
+  return !expectedSecret || receivedSecret === expectedSecret;
+}
+
+/**
+ * Recebe webhooks de retorno do n8n / Evolution API e expõe status de conexão.
+ */
+export class IntegrationsWebhookController {
+  async handleN8nWebhook(request: Request, response: Response): Promise<Response> {
+    if (!isAuthorizedWebhook(request)) {
+      return response.status(401).json({ error: 'Unauthorized Webhook' });
+    }
+
+    const parsed = scheduleResponseSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return response.status(400).json({
+        error: 'Payload de webhook inválido.',
+        details: parsed.error.flatten(),
+      });
+    }
+
+    const { schedule_id, status, justification } = parsed.data;
+    const schedulesRepository = new SchedulesRepository();
+    const updated = await schedulesRepository.updateStatus(schedule_id, status, justification);
+
+    if (!updated) {
+      return response.status(404).json({ error: 'Escala não encontrada.' });
+    }
+
+    return response.status(200).json({ ok: true, schedule: updated });
+  }
+
+  async getUpcomingSchedules(request: Request, response: Response): Promise<Response> {
+    if (!isAuthorizedWebhook(request)) {
+      return response.status(401).json({ error: 'Unauthorized Webhook' });
+    }
+
+    const rawHours = Number(request.query.hours ?? 48);
+    const hours = Number.isFinite(rawHours) ? Math.min(Math.max(Math.trunc(rawHours), 1), 168) : 48;
+
+    const schedulesRepository = new SchedulesRepository();
+    const schedules = await schedulesRepository.findUpcoming(hours);
+
+    return response.status(200).json({
+      hours,
+      count: schedules.length,
+      schedules,
+    });
+  }
+
+  async sendSongPdf(request: Request, response: Response): Promise<Response> {
+    if (!isAuthorizedWebhook(request)) {
+      return response.status(401).json({ error: 'Unauthorized Webhook' });
+    }
+
+    const parsed = sendSongPdfSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return response.status(400).json({
+        error: 'Payload inválido para envio de PDF.',
+        details: parsed.error.flatten(),
+      });
+    }
+
+    const { song_id, organization_id, to, style, columns, visualTone, capo, caption } = parsed.data;
+    const songsRepository = new SongsRepository();
+    const songData = await songsRepository.findById(song_id, organization_id);
+
+    if (!songData) {
+      return response.status(404).json({ error: 'Música não encontrada.' });
+    }
+
+    const baseUrl = (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '');
+    const printUrl = new URL(`${baseUrl}/print-song/${song_id}`);
+    printUrl.searchParams.set('style', String(style));
+    printUrl.searchParams.set('columns', String(columns));
+    if (visualTone) printUrl.searchParams.set('visualTone', String(visualTone));
+    if (capo !== undefined) printUrl.searchParams.set('capo', String(capo));
+
+    const pdfBuffer = await PuppeteerGenerator.generatePdf(
+      printUrl.toString(),
+      String(style),
+      String(columns),
+      songData
+    );
+
+    const safeTitle = String(songData.title || 'cifra')
+      .replace(/[^a-zA-Z0-9À-ÿ _-]/g, '')
+      .trim() || 'cifra';
+    const fileName = `${safeTitle}.pdf`;
+    const base64 = pdfBuffer.toString('base64');
+
+    const result = await evolutionService.sendMediaBase64(
+      to,
+      fileName,
+      base64,
+      caption || `Cifra: ${songData.title}`
+    );
+
+    return response.status(200).json({ ok: true, fileName, evolution: result });
+  }
+
+  async getExpiringSubscriptions(request: Request, response: Response): Promise<Response> {
+    if (!isAuthorizedWebhook(request)) {
+      return response.status(401).json({ error: 'Unauthorized Webhook' });
+    }
+
+    const rawDays = Number(request.query.days ?? 5);
+    const days = Number.isFinite(rawDays) ? Math.min(Math.max(Math.trunc(rawDays), 1), 30) : 5;
+
+    const query = `
+      SELECT
+        o.id AS organization_id,
+        o.name AS organization_name,
+        o.subscription_status,
+        o.subscription_plan,
+        o.subscription_expires_at,
+        o.n8n_webhook_url,
+        u.name AS admin_name,
+        u.email AS admin_email,
+        u.phone AS admin_phone
+      FROM organizations o
+      LEFT JOIN organization_users ou ON ou.organization_id = o.id AND ou.role = 'admin'
+      LEFT JOIN users u ON u.id = ou.user_id
+      WHERE o.subscription_status IN ('ACTIVE', 'TRIAL')
+        AND o.subscription_expires_at >= NOW()
+        AND o.subscription_expires_at <= NOW() + ($1 || ' days')::INTERVAL
+      ORDER BY o.subscription_expires_at ASC;
+    `;
+    const result = await pool.query(query, [String(days)]);
+    const organizations = result.rows.map((row) => ({
+      ...row,
+      admin_name: row.admin_name ? CryptoService.decrypt(row.admin_name) : null,
+      admin_email: row.admin_email ? CryptoService.decrypt(row.admin_email) : null,
+      admin_phone: row.admin_phone ? CryptoService.decrypt(row.admin_phone) : null,
+    }));
+
+    return response.status(200).json({
+      days,
+      count: organizations.length,
+      organizations,
+    });
+  }
+
+  async getSettings(request: Request, response: Response): Promise<Response> {
+    const organizationId = request.user?.organization_id;
+    if (!organizationId) {
+      return response.status(403).json({ error: 'Organização não identificada.' });
+    }
+
+    const result = await pool.query(
+      'SELECT evolution_instance, n8n_webhook_url FROM organizations WHERE id = $1 LIMIT 1;',
+      [organizationId]
+    );
+    const row = result.rows[0] || {};
+    return response.status(200).json({
+      evolution_instance: row.evolution_instance || null,
+      n8n_webhook_url: row.n8n_webhook_url || null,
+    });
+  }
+
+  async updateSettings(request: Request, response: Response): Promise<Response> {
+    const organizationId = request.user?.organization_id;
+    if (!organizationId) {
+      return response.status(403).json({ error: 'Organização não identificada.' });
+    }
+
+    const parsed = updateSettingsSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return response.status(400).json({
+        error: 'Configurações inválidas.',
+        details: parsed.error.flatten(),
+      });
+    }
+
+    const instance = parsed.data.evolution_instance?.trim() || null;
+    const webhookUrl = parsed.data.n8n_webhook_url?.trim() || null;
+
+    const result = await pool.query(
+      `UPDATE organizations
+       SET evolution_instance = $1, n8n_webhook_url = $2
+       WHERE id = $3
+       RETURNING evolution_instance, n8n_webhook_url;`,
+      [instance, webhookUrl, organizationId]
+    );
+
+    const row = result.rows[0];
+    if (!row) {
+      return response.status(404).json({ error: 'Organização não encontrada.' });
+    }
+
+    return response.status(200).json({
+      evolution_instance: row.evolution_instance || null,
+      n8n_webhook_url: row.n8n_webhook_url || null,
+    });
+  }
+
+  async testAutomation(request: Request, response: Response): Promise<Response> {
+    const organizationId = request.user?.organization_id;
+    if (!organizationId) {
+      return response.status(403).json({ error: 'Organização não identificada.' });
+    }
+
+    const result = await pool.query(
+      'SELECT evolution_instance, n8n_webhook_url FROM organizations WHERE id = $1 LIMIT 1;',
+      [organizationId]
+    );
+    const row = result.rows[0] || {};
+
+    const dispatchResult = await automationDispatcher.dispatch({
+      event: 'integration.test',
+      organization_id: organizationId,
+      webhookUrl: row.n8n_webhook_url || null,
+      data: {
+        triggered_by: request.user?.id || null,
+        evolution_instance: row.evolution_instance || null,
+        message: 'Teste de integração Maestro Cifras -> n8n',
+      },
+    });
+
+    return response.status(200).json(dispatchResult);
+  }
+
+  async getEvolutionStatus(request: Request, response: Response): Promise<Response> {
+    try {
+      let instance: string | undefined;
+      const organizationId = request.user?.organization_id;
+      if (organizationId) {
+        const res = await pool.query('SELECT evolution_instance FROM organizations WHERE id = $1 LIMIT 1;', [organizationId]);
+        instance = res.rows[0]?.evolution_instance || undefined;
+      }
+      const status = await evolutionService.getConnectionState(instance ? { instance } : undefined);
+      return response.status(200).json(status);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Erro ao consultar Evolution API';
+      return response.status(502).json({ configured: true, state: 'error', error: message });
+    }
+  }
+}

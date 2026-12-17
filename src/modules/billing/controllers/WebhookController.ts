@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { pool } from '../../../config/database';
+import { automationDispatcher } from '../../integrations/services/AutomationDispatcher';
 
 export class WebhookController {
   async handleAsaasWebhook(req: Request, res: Response) {
@@ -43,6 +44,7 @@ export class WebhookController {
             UPDATE organizations 
             SET subscription_status = 'ACTIVE', subscription_expires_at = CURRENT_TIMESTAMP + INTERVAL '${intervalStr}'
             WHERE asaas_customer_id = $1
+            RETURNING id, name, subscription_plan, subscription_expires_at, n8n_webhook_url
           `;
           values = [customerId];
         } else {
@@ -51,19 +53,56 @@ export class WebhookController {
             UPDATE organizations 
             SET subscription_status = 'ACTIVE', subscription_expires_at = '2099-12-31'
             WHERE asaas_customer_id = $1
+            RETURNING id, name, subscription_plan, subscription_expires_at, n8n_webhook_url
           `;
           values = [customerId];
         }
 
-        await client.query(query, values);
+        const updateRes = await client.query(query, values);
+        const org = updateRes.rows[0];
+        if (org) {
+          automationDispatcher
+            .dispatch({
+              event: 'billing.payment_confirmed',
+              organization_id: org.id,
+              webhookUrl: org.n8n_webhook_url,
+              data: {
+                organization_name: org.name,
+                plan: org.subscription_plan,
+                expires_at: org.subscription_expires_at,
+                value: payment.value ?? null,
+                invoice_url: payment.invoiceUrl ?? null,
+              },
+            })
+            .catch((err) => console.error('[WebhookController] Erro ao despachar automação:', err));
+        }
       } 
       else if (event === 'PAYMENT_OVERDUE' || event === 'PAYMENT_REFUNDED' || event === 'PAYMENT_CHARGEBACK_REQUESTED') {
         // Payment failed or revoked
-        await client.query(`
+        const updateRes = await client.query(`
           UPDATE organizations 
           SET subscription_status = 'INACTIVE'
           WHERE asaas_customer_id = $1
+          RETURNING id, name, subscription_plan, n8n_webhook_url
         `, [customerId]);
+
+        const org = updateRes.rows[0];
+        if (org) {
+          automationDispatcher
+            .dispatch({
+              event: 'billing.payment_overdue',
+              organization_id: org.id,
+              webhookUrl: org.n8n_webhook_url,
+              data: {
+                event_type: event,
+                organization_name: org.name,
+                plan: org.subscription_plan,
+                value: payment.value ?? null,
+                invoice_url: payment.invoiceUrl ?? null,
+              },
+            })
+            .catch((err) => console.error('[WebhookController] Erro ao despachar automação:', err));
+        }
       }
 
       return res.status(200).send('OK');

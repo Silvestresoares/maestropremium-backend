@@ -2,7 +2,7 @@ import { UsersRepository } from '../repositories/UsersRepository';
 import { AppError } from '../../../shared/errors/AppError';
 
 export class UpdateUserService {
-  async execute(id: string | number, name: string, email: string, organization_id?: string) {
+  async execute(id: string | number, name: string, email: string, organization_id?: string, phone?: string | null) {
     if (!name || !email) {
       throw new AppError('Nome e e-mail são obrigatórios.');
     }
@@ -22,7 +22,7 @@ export class UpdateUserService {
       throw new AppError('Este e-mail já está em uso por outro usuário.');
     }
 
-    const user = await usersRepository.update(id, name, email);
+    const user = await usersRepository.update(id, name, email, phone);
 
     if (!user) {
       throw new AppError('Usuário não encontrado.', 404);

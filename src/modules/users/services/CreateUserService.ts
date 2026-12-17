@@ -5,6 +5,7 @@ import { CreateUserRawData } from '../schemas/createUser.schema';
 import crypto from 'crypto';
 import { pool } from '../../../config/database';
 import { mailProvider } from '../../../shared/providers/MailProvider';
+import { automationDispatcher } from '../../integrations/services/AutomationDispatcher';
 
 export class CreateUserService {
   private usersRepository: UsersRepository;
@@ -13,7 +14,7 @@ export class CreateUserService {
     this.usersRepository = new UsersRepository();
   }
 
-  async execute({ name, email, password }: CreateUserRawData, organization_id?: string, role?: string) {
+  async execute({ name, email, password, phone }: CreateUserRawData, organization_id?: string, role?: string) {
     const emailExists = await this.usersRepository.findByEmail(email);
 
     if (emailExists) {
@@ -33,6 +34,7 @@ export class CreateUserService {
       name, 
       email, 
       password_hash: passwordHash,
+      phone,
       organization_id,
       role
     });
@@ -81,6 +83,21 @@ export class CreateUserService {
         body: emailBody,
         fromName: tenantName ? `Tom & Ordem - ${tenantName}` : 'Tom & Ordem'
       });
+
+      automationDispatcher
+        .dispatch({
+          event: 'user.invited',
+          organization_id,
+          data: {
+            user_id: user.id,
+            user_name: user.name,
+            user_email: email,
+            user_phone: user.phone || null,
+            tenant_name: tenantName,
+            invite_link: inviteLink,
+          },
+        })
+        .catch((err) => console.error('[CreateUserService] Erro ao despachar automação:', err));
     }
 
     return user;

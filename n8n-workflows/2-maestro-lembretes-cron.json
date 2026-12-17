@@ -1,0 +1,96 @@
+{
+  "name": "Maestro Cifras - Lembretes Cron (Escalas e Assinaturas)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "hours", "hoursInterval": 6 }]
+        }
+      },
+      "id": "cron-trigger",
+      "name": "A cada 6 horas",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{$env.MAESTRO_API_URL}}/integrations/upcoming-schedules?hours=24",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-maestro-secret", "value": "={{$env.N8N_WEBHOOK_SECRET}}" }
+          ]
+        }
+      },
+      "id": "fetch-upcoming",
+      "name": "Buscar Escalas 24h",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 200]
+    },
+    {
+      "parameters": {
+        "url": "={{$env.MAESTRO_API_URL}}/integrations/expiring-subscriptions?days=5",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-maestro-secret", "value": "={{$env.N8N_WEBHOOK_SECRET}}" }
+          ]
+        }
+      },
+      "id": "fetch-expiring",
+      "name": "Buscar Assinaturas a Vencer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 400]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "schedules"
+      },
+      "id": "split-schedules",
+      "name": "Separar Escalas",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [700, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.EVOLUTION_API_URL}}/message/sendText/{{$json.evolution_instance || $env.EVOLUTION_DEFAULT_INSTANCE}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{$env.EVOLUTION_API_KEY}}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"number\": \"{{$json.user_phone}}\",\n  \"text\": \"Lembrete, {{$json.user_name}}! Você está escalado(a) para *{{$json.event_title}}* ({{$json.skill_name || 'Equipe'}}) nas próximas 24h.\"\n}"
+      },
+      "id": "send-reminder",
+      "name": "Enviar Lembrete WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [940, 200]
+    }
+  ],
+  "connections": {
+    "A cada 6 horas": {
+      "main": [
+        [
+          { "node": "Buscar Escalas 24h", "type": "main", "index": 0 },
+          { "node": "Buscar Assinaturas a Vencer", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Buscar Escalas 24h": {
+      "main": [[{ "node": "Separar Escalas", "type": "main", "index": 0 }]]
+    },
+    "Separar Escalas": {
+      "main": [[{ "node": "Enviar Lembrete WhatsApp", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" }
+}

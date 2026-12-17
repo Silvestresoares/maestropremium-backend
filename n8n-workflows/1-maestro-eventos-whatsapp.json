@@ -1,0 +1,93 @@
+{
+  "name": "Maestro Cifras - Roteador de Eventos WhatsApp",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "maestro-events",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Maestro",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            { "conditions": { "string": [{ "value1": "={{$json.body.event}}", "value2": "schedule.created" }] }, "outputKey": "schedule_created" },
+            { "conditions": { "string": [{ "value1": "={{$json.body.event}}", "value2": "event.team_added" }] }, "outputKey": "event_team_added" },
+            { "conditions": { "string": [{ "value1": "={{$json.body.event}}", "value2": "setlist.updated" }] }, "outputKey": "setlist_updated" },
+            { "conditions": { "string": [{ "value1": "={{$json.body.event}}", "value2": "user.invited" }] }, "outputKey": "user_invited" },
+            { "conditions": { "string": [{ "value1": "={{$json.body.event}}", "value2": "user.password_reset" }] }, "outputKey": "user_password_reset" },
+            { "conditions": { "string": [{ "value1": "={{$json.body.event}}", "value2": "billing.payment_overdue" }] }, "outputKey": "billing_overdue" },
+            { "conditions": { "string": [{ "value1": "={{$json.body.event}}", "value2": "integration.test" }] }, "outputKey": "integration_test" }
+          ]
+        }
+      },
+      "id": "switch-event",
+      "name": "Roteador por Evento",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.EVOLUTION_API_URL}}/message/sendText/{{$json.body.data.evolution_instance || $env.EVOLUTION_DEFAULT_INSTANCE}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{$env.EVOLUTION_API_KEY}}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"number\": \"{{$json.body.data.user_phone}}\",\n  \"text\": \"Olá, {{$json.body.data.user_name}}! Você foi escalado para *{{$json.body.data.event_title}}* na função *{{$json.body.data.skill_name || $json.body.data.assignment}}*.\\n\\nResponda *1* para confirmar ou *2* para recusar.\"\n}"
+      },
+      "id": "evolution-send-schedule",
+      "name": "Evolution - Enviar Escala",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [760, 160]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.EVOLUTION_API_URL}}/message/sendText/{{$env.EVOLUTION_DEFAULT_INSTANCE}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{$env.EVOLUTION_API_KEY}}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"number\": \"{{$json.body.data.user_phone}}\",\n  \"text\": \"Olá, {{$json.body.data.user_name}}! Acesse seu link do Tom & Ordem: {{$json.body.data.invite_link || $json.body.data.reset_link}}\"\n}"
+      },
+      "id": "evolution-send-auth",
+      "name": "Evolution - Convite ou Senha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [760, 360]
+    }
+  ],
+  "connections": {
+    "Webhook Maestro": {
+      "main": [[{ "node": "Roteador por Evento", "type": "main", "index": 0 }]]
+    },
+    "Roteador por Evento": {
+      "main": [
+        [{ "node": "Evolution - Enviar Escala", "type": "main", "index": 0 }],
+        [{ "node": "Evolution - Enviar Escala", "type": "main", "index": 0 }],
+        [],
+        [{ "node": "Evolution - Convite ou Senha", "type": "main", "index": 0 }],
+        [{ "node": "Evolution - Convite ou Senha", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" }
+}

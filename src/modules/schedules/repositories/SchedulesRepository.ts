@@ -1,5 +1,6 @@
 import { pool } from '../../../config/database';
 import { CreateEventRawData, CreateScheduleRawData } from '../schemas/schedules.schema';
+import { CryptoService } from '../../../shared/utils/CryptoService';
 
 export interface EventRow {
   id: string;
@@ -51,5 +52,88 @@ export class SchedulesRepository {
     `;
     const result = await pool.query(query, [event_id, user_id, skill_id]);
     return result.rows[0];
+  }
+
+  // Atualiza status (confirmado/recusado) e justificativa da escala
+  async updateStatus(
+    id: string,
+    status: 'pendente' | 'confirmado' | 'recusado',
+    justification?: string
+  ): Promise<ScheduleRow | null> {
+    const query = `
+      UPDATE schedules
+      SET status = $1, justification = COALESCE($2, justification)
+      WHERE id = $3
+      RETURNING id, event_id, user_id, skill_id, status, justification, created_at;
+    `;
+    const result = await pool.query(query, [status, justification ?? null, id]);
+    return result.rows[0] || null;
+  }
+
+  async findNotificationContext(scheduleId: string) {
+    const query = `
+      SELECT
+        s.id AS schedule_id,
+        s.status,
+        e.id AS event_id,
+        e.title AS event_title,
+        e.date_time AS event_date_time,
+        e.organization_id,
+        o.n8n_webhook_url,
+        o.evolution_instance,
+        u.id AS user_id,
+        u.name AS user_name,
+        u.phone AS user_phone,
+        sk.name AS skill_name
+      FROM schedules s
+      INNER JOIN events e ON e.id = s.event_id
+      INNER JOIN users u ON u.id = s.user_id
+      LEFT JOIN skills sk ON sk.id = s.skill_id
+      LEFT JOIN organizations o ON o.id = e.organization_id
+      WHERE s.id = $1
+      LIMIT 1;
+    `;
+    const result = await pool.query(query, [scheduleId]);
+    const row = result.rows[0];
+    if (!row) return null;
+
+    return {
+      ...row,
+      user_name: row.user_name ? CryptoService.decrypt(row.user_name) : null,
+      user_phone: row.user_phone ? CryptoService.decrypt(row.user_phone) : null,
+    };
+  }
+
+  async findUpcoming(hours = 48) {
+    const query = `
+      SELECT
+        s.id AS schedule_id,
+        s.status,
+        e.id AS event_id,
+        e.title AS event_title,
+        e.date_time AS event_date_time,
+        e.organization_id,
+        o.n8n_webhook_url,
+        o.evolution_instance,
+        u.id AS user_id,
+        u.name AS user_name,
+        u.phone AS user_phone,
+        sk.name AS skill_name
+      FROM schedules s
+      INNER JOIN events e ON e.id = s.event_id
+      INNER JOIN users u ON u.id = s.user_id
+      LEFT JOIN skills sk ON sk.id = s.skill_id
+      LEFT JOIN organizations o ON o.id = e.organization_id
+      WHERE e.date_time >= NOW()
+        AND e.date_time <= NOW() + ($1 || ' hours')::INTERVAL
+        AND s.status IN ('pendente', 'confirmado')
+      ORDER BY e.date_time ASC;
+    `;
+    const result = await pool.query(query, [String(hours)]);
+    return result.rows.map((row) => ({
+      ...row,
+      user_name: row.user_name ? CryptoService.decrypt(row.user_name) : null,
+      user_phone: row.user_phone ? CryptoService.decrypt(row.user_phone) : null,
+    }));
   }
 }

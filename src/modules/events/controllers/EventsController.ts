@@ -4,6 +4,58 @@ import { EventSongsRepository } from '../repositories/EventSongsRepository';
 import { EventTeamRepository } from '../repositories/EventTeamRepository';
 import { EventAttachmentsRepository } from '../repositories/EventAttachmentsRepository';
 import { NotificationService } from '../../notifications/services/NotificationService';
+import { UsersRepository } from '../../users/repositories/UsersRepository';
+import { automationDispatcher } from '../../integrations/services/AutomationDispatcher';
+
+async function dispatchSetlistUpdatedAutomation(
+  organizationId: string | undefined,
+  event: { id: string; title: string; date_time?: Date | string },
+  action: 'song_added' | 'song_removed' | 'songs_reordered',
+  extra: Record<string, unknown> = {}
+) {
+  if (!organizationId) return;
+  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+  await automationDispatcher.dispatch({
+    event: 'setlist.updated',
+    organization_id: organizationId,
+    data: {
+      event_id: event.id,
+      event_title: event.title,
+      event_date_time: event.date_time || null,
+      setlist_url: `${frontendUrl}/dashboard/events/${event.id}/setlist`,
+      action,
+      ...extra,
+    },
+  });
+}
+
+async function dispatchTeamAddedAutomation(
+  organizationId: string | undefined,
+  event: { id: string; title: string; date_time?: Date | string },
+  members: Array<{ user_id: string; assignment: string }>
+) {
+  if (!organizationId || members.length === 0) return;
+
+  const usersRepository = new UsersRepository();
+  await Promise.allSettled(
+    members.map(async (member) => {
+      const user = await usersRepository.findById(member.user_id);
+      await automationDispatcher.dispatch({
+        event: 'event.team_added',
+        organization_id: organizationId,
+        data: {
+          event_id: event.id,
+          event_title: event.title,
+          event_date_time: event.date_time || null,
+          user_id: member.user_id,
+          user_name: user?.name || null,
+          user_phone: user?.phone || null,
+          assignment: member.assignment,
+        },
+      });
+    })
+  );
+}
 
 export class EventsController {
   async create(req: Request, res: Response) {
@@ -177,6 +229,9 @@ export class EventsController {
           body: `Uma nova música foi adicionada ao evento "${event.title}".`,
           url: `/events/${id}`
         }).catch(err => console.error('Erro ao notificar:', err));
+
+        dispatchSetlistUpdatedAutomation(currentUser.organization_id, event, 'song_added', { song_id })
+          .catch(err => console.error('Erro ao despachar automação de setlist:', err));
       }
 
       return res.status(201).json(eventSong);
@@ -207,6 +262,9 @@ export class EventsController {
           body: `Uma música foi removida do evento "${event.title}".`,
           url: `/events/${id}`
         }).catch(err => console.error('Erro ao notificar:', err));
+
+        dispatchSetlistUpdatedAutomation(currentUser.organization_id, event, 'song_removed', { song_id: songId })
+          .catch(err => console.error('Erro ao despachar automação de setlist:', err));
       }
 
       return res.status(204).send();
@@ -234,6 +292,9 @@ export class EventsController {
 
       const eventSongsRepository = new EventSongsRepository();
       await eventSongsRepository.reorderSongs(id, songIds);
+
+      dispatchSetlistUpdatedAutomation(currentUser?.organization_id, event, 'songs_reordered', { song_ids: songIds })
+        .catch(err => console.error('Erro ao despachar automação de setlist:', err));
       
       return res.status(204).send();
     } catch (error) {
@@ -268,6 +329,9 @@ export class EventsController {
           body: `Você foi escalado para o evento "${event.title}".`,
           url: `/events/${id}`
         }).catch(err => console.error('Erro ao notificar:', err));
+
+        dispatchTeamAddedAutomation(currentUser.organization_id, event, [{ user_id, assignment }])
+          .catch(err => console.error('Erro ao despachar automação:', err));
       }
 
       return res.status(201).json(teamMember);
@@ -344,6 +408,9 @@ export class EventsController {
           url: `/events/${id}`
         }).catch(err => console.warn(`Erro ao notificar ${member.user_id}:`, err));
       }
+
+      dispatchTeamAddedAutomation(currentUser?.organization_id, event, teamMembers)
+        .catch(err => console.warn('Erro ao despachar automação de equipe:', err));
 
       return res.status(200).json({ message: 'Equipe aplicada com sucesso.' });
     } catch (error) {

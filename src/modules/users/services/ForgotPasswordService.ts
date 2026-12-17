@@ -1,5 +1,6 @@
 import { pool } from '../../../config/database';
 import { mailProvider } from '../../../shared/providers/MailProvider';
+import { automationDispatcher } from '../../integrations/services/AutomationDispatcher';
 import crypto from 'crypto';
 
 export class ForgotPasswordService {
@@ -10,7 +11,7 @@ export class ForgotPasswordService {
       const emailHash = CryptoService.generateBlindIndex(email);
       
       // 1. Verifica se o usuário existe
-      const userResult = await client.query('SELECT id, name FROM users WHERE email_hash = $1', [emailHash]);
+      const userResult = await client.query('SELECT id, name, phone FROM users WHERE email_hash = $1', [emailHash]);
       
       if (userResult.rows.length === 0) {
         // Retornamos silenciosamente para evitar "email enumeration attacks"
@@ -18,6 +19,7 @@ export class ForgotPasswordService {
       }
       const user = userResult.rows[0];
       user.name = CryptoService.decrypt(user.name);
+      user.phone = user.phone ? CryptoService.decrypt(user.phone) : null;
 
       // 2. Gera um token criptograficamente seguro
       const token = crypto.randomBytes(32).toString('hex');
@@ -54,6 +56,18 @@ export class ForgotPasswordService {
         body: emailBody,
         fromName: 'Tom & Ordem'
       });
+
+      automationDispatcher
+        .dispatch({
+          event: 'user.password_reset',
+          data: {
+            user_id: user.id,
+            user_name: user.name,
+            user_phone: user.phone,
+            reset_link: resetLink,
+          },
+        })
+        .catch((err) => console.error('[ForgotPasswordService] Erro ao despachar automação:', err));
 
     } finally {
       client.release();

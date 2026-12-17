@@ -6,6 +6,14 @@ export const createUserSchema = z.object({
   email: z.string({ required_error: 'O e-mail é obrigatório' })
     .email('Formato de e-mail inválido'),
   password: z.string().min(6, 'A senha deve ter pelo menos 6 caracteres').optional(),
+  phone: z
+    .string()
+    .optional()
+    .nullable()
+    .refine(
+      (val) => !val || val.replace(/\D/g, '').length >= 10,
+      'O telefone/WhatsApp deve ter pelo menos 10 dígitos com DDD'
+    ),
 });
 
 // Alterado de 'public type' para 'export type' 🛠️

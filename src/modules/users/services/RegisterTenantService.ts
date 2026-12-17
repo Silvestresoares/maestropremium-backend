@@ -4,6 +4,7 @@ import { UsersRepository } from '../repositories/UsersRepository';
 import { AppError } from '../../../shared/errors/AppError';
 import { sign } from 'jsonwebtoken';
 import { CryptoService } from '../../../shared/utils/CryptoService';
+import { automationDispatcher } from '../../integrations/services/AutomationDispatcher';
 
 interface RegisterTenantRequest {
   name: string;
@@ -105,6 +106,19 @@ export class RegisterTenantService {
       subject: user.id.toString(),
       expiresIn: '1d',
     });
+
+    automationDispatcher
+      .dispatch({
+        event: 'tenant.registered',
+        organization_id: newOrganizationId,
+        data: {
+          organization_name: organizationName,
+          admin_id: user.id,
+          admin_name: user.name,
+          admin_email: user.email,
+        },
+      })
+      .catch((err) => console.error('[RegisterTenantService] Erro ao despachar automação:', err));
 
     return {
       user: {

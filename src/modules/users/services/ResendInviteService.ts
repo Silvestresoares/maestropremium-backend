@@ -3,6 +3,7 @@ import { AppError } from '../../../shared/errors/AppError';
 import crypto from 'crypto';
 import { pool } from '../../../config/database';
 import { mailProvider } from '../../../shared/providers/MailProvider';
+import { automationDispatcher } from '../../integrations/services/AutomationDispatcher';
 
 export class ResendInviteService {
   private usersRepository: UsersRepository;
@@ -68,5 +69,20 @@ export class ResendInviteService {
       body: emailBody,
       fromName: tenantName ? `Tom & Ordem - ${tenantName}` : 'Tom & Ordem'
     });
+
+    automationDispatcher
+      .dispatch({
+        event: 'user.invited',
+        organization_id,
+        data: {
+          user_id: user.id,
+          user_name: user.name,
+          user_email: user.email,
+          user_phone: user.phone || null,
+          tenant_name: tenantName,
+          invite_link: inviteLink,
+        },
+      })
+      .catch((err) => console.error('[ResendInviteService] Erro ao despachar automação:', err));
   }
 }

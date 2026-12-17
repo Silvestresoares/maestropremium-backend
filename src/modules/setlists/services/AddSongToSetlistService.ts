@@ -1,4 +1,5 @@
 import { SetlistsRepository } from '../repositories/SetlistsRepository';
+import { automationDispatcher } from '../../integrations/services/AutomationDispatcher';
 
 interface Request {
   eventId: string;
@@ -21,6 +22,21 @@ export class AddSongToSetlistService {
     // É exatamente neste arquivo que essa lógica vai entrar!
     
     const eventSong = await this.repository.addSong(eventId, songId, position, tone, capo);
+
+    automationDispatcher
+      .dispatch({
+        event: 'setlist.updated',
+        data: {
+          event_id: eventId,
+          song_id: songId,
+          action: 'song_added',
+          position,
+          tone: tone ?? null,
+          capo: capo ?? 0,
+        },
+      })
+      .catch((err) => console.error('[AddSongToSetlistService] Erro ao despachar automação:', err));
+
     return eventSong;
   }
 }
