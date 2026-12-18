@@ -16,8 +16,10 @@ export async function ensureBlockoutsTable(): Promise<void> {
       start_date DATE NOT NULL,
       end_date DATE NOT NULL,
       reason TEXT,
+      allow_force BOOLEAN NOT NULL DEFAULT FALSE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE user_blockout_dates ADD COLUMN IF NOT EXISTS allow_force BOOLEAN NOT NULL DEFAULT FALSE;
   `);
   blockoutTableEnsured = true;
 }
@@ -90,7 +92,7 @@ export class SchedulesController {
   async createBlockout(request: Request, response: Response): Promise<Response> {
     await ensureBlockoutsTable();
     const currentUser = request.user!;
-    const { start_date, end_date, reason, user_id } = request.body;
+    const { start_date, end_date, reason, user_id, allow_force } = request.body;
 
     if (!start_date) {
       return response.status(400).json({ error: 'Data inicial é obrigatória.' });
@@ -102,11 +104,27 @@ export class SchedulesController {
     }
 
     const targetUserId = user_id && currentUser.role === 'admin' ? String(user_id) : currentUser.id;
+    const overlapCheck = await pool.query(
+      `SELECT id
+       FROM user_blockout_dates
+       WHERE user_id = $1
+         AND organization_id = $2
+         AND start_date <= $3::date
+         AND end_date >= $4::date
+       LIMIT 1;`,
+      [targetUserId, currentUser.organization_id, effectiveEndDate, start_date]
+    );
+    if (overlapCheck.rows.length > 0) {
+      return response.status(409).json({
+        error: 'Já existe uma indisponibilidade registrada que inclui ou sobrepõe este período.',
+      });
+    }
+
     const { rows } = await pool.query(
-      `INSERT INTO user_blockout_dates (user_id, organization_id, start_date, end_date, reason)
-       VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO user_blockout_dates (user_id, organization_id, start_date, end_date, reason, allow_force)
+       VALUES ($1, $2, $3, $4, $5, $6)
        RETURNING *;`,
-      [targetUserId, currentUser.organization_id, start_date, effectiveEndDate, reason?.trim() || null]
+      [targetUserId, currentUser.organization_id, start_date, effectiveEndDate, reason?.trim() || null, Boolean(allow_force)]
     );
     return response.status(201).json(rows[0]);
   }

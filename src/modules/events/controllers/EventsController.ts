@@ -320,45 +320,60 @@ export class EventsController {
         return res.status(404).json({ error: 'Evento não encontrado ou sem permissão.' });
       }
 
-      if (!force && currentUser?.organization_id) {
+      if (currentUser?.organization_id) {
         const { pool } = await import('../../../config/database');
         const { ensureBlockoutsTable } = await import('../../schedules/controllers/SchedulesController');
         await ensureBlockoutsTable();
 
         const blockoutRes = await pool.query(
-          `SELECT start_date, end_date, reason
+          `SELECT start_date, end_date, reason, allow_force
            FROM user_blockout_dates
            WHERE user_id = $1 AND organization_id = $2 AND ($3::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date BETWEEN start_date AND end_date
+           ORDER BY allow_force ASC
            LIMIT 1`,
           [user_id, currentUser.organization_id, event.date_time]
         );
 
         if (blockoutRes.rows.length > 0) {
           const b = blockoutRes.rows[0];
-          return res.status(409).json({
-            error: `Músico marcou indisponibilidade nesta data${b.reason ? ` (${b.reason})` : ''}.`,
-            conflict_type: 'blockout',
-            details: b,
-          });
+          if (!b.allow_force) {
+            return res.status(409).json({
+              error: `Músico bloqueou a escala nesta data${b.reason ? ` (${b.reason})` : ''} e não permite ser escalado.`,
+              conflict_type: 'blockout_strict',
+              can_force: false,
+              details: b,
+            });
+          }
+          if (!force) {
+            return res.status(409).json({
+              error: `Músico marcou indisponibilidade nesta data${b.reason ? ` (${b.reason})` : ''}.`,
+              conflict_type: 'blockout',
+              can_force: true,
+              details: b,
+            });
+          }
         }
 
-        const doubleBookedRes = await pool.query(
-          `SELECT e.id, e.title, e.date_time
-           FROM event_team et
-           JOIN events e ON e.id = et.event_id
-           WHERE et.user_id = $1 AND e.organization_id = $2 AND e.id <> $3
-             AND ABS(EXTRACT(EPOCH FROM (e.date_time - $4::timestamptz))) <= 7200
-           LIMIT 1`,
-          [user_id, currentUser.organization_id, id, event.date_time]
-        );
+        if (!force) {
+          const doubleBookedRes = await pool.query(
+            `SELECT e.id, e.title, e.date_time
+             FROM event_team et
+             JOIN events e ON e.id = et.event_id
+             WHERE et.user_id = $1 AND e.organization_id = $2 AND e.id <> $3
+               AND ABS(EXTRACT(EPOCH FROM (e.date_time - $4::timestamptz))) <= 7200
+             LIMIT 1`,
+            [user_id, currentUser.organization_id, id, event.date_time]
+          );
 
-        if (doubleBookedRes.rows.length > 0) {
-          const conflictEvent = doubleBookedRes.rows[0];
-          return res.status(409).json({
-            error: `Músico já está escalado em "${conflictEvent.title}" em horário próximo.`,
-            conflict_type: 'double_booked',
-            details: conflictEvent,
-          });
+          if (doubleBookedRes.rows.length > 0) {
+            const conflictEvent = doubleBookedRes.rows[0];
+            return res.status(409).json({
+              error: `Músico já está escalado em "${conflictEvent.title}" em horário próximo.`,
+              conflict_type: 'double_booked',
+              can_force: true,
+              details: conflictEvent,
+            });
+          }
         }
       }
 
@@ -437,14 +452,14 @@ export class EventsController {
         return res.status(400).json({ error: 'A equipe selecionada não possui membros.' });
       }
 
-      if (!req.body?.force && currentUser?.organization_id) {
+      if (currentUser?.organization_id) {
         const { pool } = await import('../../../config/database');
         const { ensureBlockoutsTable } = await import('../../schedules/controllers/SchedulesController');
         await ensureBlockoutsTable();
 
         const memberIds = teamMembers.map((m: any) => m.user_id);
         const { rows: blockouts } = await pool.query(
-          `SELECT user_id, reason
+          `SELECT user_id, reason, allow_force
            FROM user_blockout_dates
            WHERE organization_id = $1
              AND user_id = ANY($2::uuid[])
@@ -453,23 +468,51 @@ export class EventsController {
         );
 
         if (blockouts.length > 0) {
-          const blockMap = new Map<string, string | null>();
+          const blockMap = new Map<string, { reason: string | null; allow_force: boolean }>();
           for (const b of blockouts) {
-            blockMap.set(String(b.user_id), b.reason || null);
+            const key = String(b.user_id);
+            const prev = blockMap.get(key);
+            blockMap.set(key, {
+              reason: b.reason || prev?.reason || null,
+              allow_force: prev ? prev.allow_force && Boolean(b.allow_force) : Boolean(b.allow_force),
+            });
           }
-          const conflicts = teamMembers
-            .filter((m: any) => blockMap.has(String(m.user_id)))
+          const strictConflicts = teamMembers
+            .filter((m: any) => {
+              const info = blockMap.get(String(m.user_id));
+              return info && !info.allow_force;
+            })
             .map((m: any) => ({
               user_id: m.user_id,
               name: m.name,
-              reason: blockMap.get(String(m.user_id)) || null,
+              reason: blockMap.get(String(m.user_id))?.reason || null,
             }));
 
-          return res.status(409).json({
-            error: `Há ${conflicts.length} integrante(s) desta equipe com indisponibilidade nesta data.`,
-            conflict_type: 'team_blockouts',
-            conflicts,
-          });
+          if (strictConflicts.length > 0) {
+            return res.status(409).json({
+              error: `${strictConflicts.length} integrante(s) bloquearam a escala nesta data e não permitem serem escalados.`,
+              conflict_type: 'team_blockouts_strict',
+              can_force: false,
+              conflicts: strictConflicts,
+            });
+          }
+
+          if (!req.body?.force) {
+            const conflicts = teamMembers
+              .filter((m: any) => blockMap.has(String(m.user_id)))
+              .map((m: any) => ({
+                user_id: m.user_id,
+                name: m.name,
+                reason: blockMap.get(String(m.user_id))?.reason || null,
+              }));
+
+            return res.status(409).json({
+              error: `Há ${conflicts.length} integrante(s) desta equipe com indisponibilidade nesta data.`,
+              conflict_type: 'team_blockouts',
+              can_force: true,
+              conflicts,
+            });
+          }
         }
       }
 
