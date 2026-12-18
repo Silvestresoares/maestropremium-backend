@@ -12,27 +12,103 @@
       "name": "Webhook Maestro",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [240, 300]
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "has-phone",
+              "leftValue": "={{$json.body.data.user_phone}}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-has-phone",
+      "name": "Tem Telefone?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [440, 300]
     },
     {
       "parameters": {
         "rules": {
           "values": [
-            { "conditions": { "string": [{ "value1": "={{$json.body.event}}", "value2": "schedule.created" }] }, "outputKey": "schedule_created" },
-            { "conditions": { "string": [{ "value1": "={{$json.body.event}}", "value2": "event.team_added" }] }, "outputKey": "event_team_added" },
-            { "conditions": { "string": [{ "value1": "={{$json.body.event}}", "value2": "setlist.updated" }] }, "outputKey": "setlist_updated" },
-            { "conditions": { "string": [{ "value1": "={{$json.body.event}}", "value2": "user.invited" }] }, "outputKey": "user_invited" },
-            { "conditions": { "string": [{ "value1": "={{$json.body.event}}", "value2": "user.password_reset" }] }, "outputKey": "user_password_reset" },
-            { "conditions": { "string": [{ "value1": "={{$json.body.event}}", "value2": "billing.payment_overdue" }] }, "outputKey": "billing_overdue" },
-            { "conditions": { "string": [{ "value1": "={{$json.body.event}}", "value2": "integration.test" }] }, "outputKey": "integration_test" }
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.body.event}}",
+                    "rightValue": "schedule.created",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "schedule_created"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.body.event}}",
+                    "rightValue": "event.team_added",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "event_team_added"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.body.event}}",
+                    "rightValue": "user.invited",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "user_invited"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.body.event}}",
+                    "rightValue": "user.password_reset",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "user_password_reset"
+            }
           ]
-        }
+        },
+        "options": {}
       },
       "id": "switch-event",
       "name": "Roteador por Evento",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3,
-      "position": [480, 300]
+      "position": [680, 240]
     },
     {
       "parameters": {
@@ -52,12 +128,12 @@
       "name": "Evolution - Enviar Escala",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [760, 160]
+      "position": [940, 140]
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "={{$env.EVOLUTION_API_URL}}/message/sendText/{{$env.EVOLUTION_DEFAULT_INSTANCE}}",
+        "url": "={{$env.EVOLUTION_API_URL}}/message/sendText/{{$json.body.data.evolution_instance || $env.EVOLUTION_DEFAULT_INSTANCE}}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -72,18 +148,31 @@
       "name": "Evolution - Convite ou Senha",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [760, 360]
+      "position": [940, 340]
+    },
+    {
+      "parameters": {},
+      "id": "noop-sem-telefone",
+      "name": "Ignorar (Teste ou Sem Telefone)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [680, 440]
     }
   ],
   "connections": {
     "Webhook Maestro": {
-      "main": [[{ "node": "Roteador por Evento", "type": "main", "index": 0 }]]
+      "main": [[{ "node": "Tem Telefone?", "type": "main", "index": 0 }]]
+    },
+    "Tem Telefone?": {
+      "main": [
+        [{ "node": "Roteador por Evento", "type": "main", "index": 0 }],
+        [{ "node": "Ignorar (Teste ou Sem Telefone)", "type": "main", "index": 0 }]
+      ]
     },
     "Roteador por Evento": {
       "main": [
         [{ "node": "Evolution - Enviar Escala", "type": "main", "index": 0 }],
         [{ "node": "Evolution - Enviar Escala", "type": "main", "index": 0 }],
-        [],
         [{ "node": "Evolution - Convite ou Senha", "type": "main", "index": 0 }],
         [{ "node": "Evolution - Convite ou Senha", "type": "main", "index": 0 }]
       ]
