@@ -76,7 +76,7 @@ export class SongsController {
       notificationService.sendToOrganization(currentUser.organization_id, {
         title: 'Música Atualizada',
         body: `O repertório "${song.title}" sofreu uma alteração (tom, cifra ou andamento).`,
-        url: `/songs/${song.id}`
+        url: `/dashboard/songs/${song.id}`
       }).catch(err => console.error('Erro ao notificar:', err));
     }
 
@@ -109,27 +109,40 @@ export class SongsController {
           const query = 'SELECT id, title, artist, tone, bpm, file_url, youtube_url, spotify_url, chord_pro, time_signature, audio_files, sheet_music_files, sections, arrangement_json, created_at FROM songs WHERE id = $1;';
           const res = await pool.query(query, [id]);
           songData = res.rows[0] || null;
+        } else {
+          throw err;
         }
       }
 
       // Import here to avoid loading puppeteer if the endpoint is not used
       const { PuppeteerGenerator } = require('../../../shared/utils/PuppeteerGenerator');
       
-      // Determine base URL dynamically based on request query, origin, referer, or env fallback
-      let baseUrl = (frontendUrl as string) || '';
-      if (!baseUrl && request.headers.origin) {
-        baseUrl = request.headers.origin;
-      } else if (!baseUrl && request.headers.referer) {
+      // Allowlist estrita de origens permitidas para evitar SSRF e exfiltração de JWT
+      const allowedBaseUrls = new Set(
+        [
+          process.env.FRONTEND_URL,
+          'https://tomeordem.vercel.app',
+          'http://localhost:5173',
+          'http://localhost:4173',
+        ]
+          .filter(Boolean)
+          .map((u) => String(u).replace(/\/+$/, ''))
+      );
+
+      let candidateOrigin = '';
+      if (frontendUrl) {
         try {
-          baseUrl = new URL(request.headers.referer).origin;
+          candidateOrigin = new URL(String(frontendUrl)).origin;
         } catch {
-          // ignore invalid referer
+          candidateOrigin = '';
         }
+      } else if (request.headers.origin) {
+        candidateOrigin = String(request.headers.origin).replace(/\/+$/, '');
       }
 
-      if (!baseUrl) {
-        baseUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
-      }
+      const baseUrl = allowedBaseUrls.has(candidateOrigin)
+        ? candidateOrigin
+        : (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '');
 
       const printUrl = new URL(`${baseUrl}/print-song/${id}`);
       

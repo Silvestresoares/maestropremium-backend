@@ -23,8 +23,8 @@ const arrangementController = new SongArrangementController();
 const cifraClubScraperController = new CifraClubScraperController();
 
 // Buscador e Scraper do Cifra Club
-songsRoutes.get('/cifraclub/search', isAdmin, cifraClubScraperController.search.bind(cifraClubScraperController));
-songsRoutes.get('/cifraclub/scrape', isAdmin, cifraClubScraperController.scrape.bind(cifraClubScraperController));
+songsRoutes.get('/cifraclub/search', isAdmin, pdfLimiter, cifraClubScraperController.search.bind(cifraClubScraperController));
+songsRoutes.get('/cifraclub/scrape', isAdmin, pdfLimiter, cifraClubScraperController.scrape.bind(cifraClubScraperController));
 
 // Todos os usuários autenticados podem ver a lista de músicas
 songsRoutes.get('/', isAuthenticated, songsController.index.bind(songsController));

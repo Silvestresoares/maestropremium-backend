@@ -2,21 +2,14 @@ import { pool } from '../../../config/database';
 
 export class EventSongsRepository {
   async addSong(eventId: string, songId: string) {
-    // Determine the next position
-    const positionQuery = `
-      SELECT COALESCE(MAX(position), 0) + 1 AS next_position 
-      FROM event_songs 
-      WHERE event_id = $1;
-    `;
-    const { rows: posRows } = await pool.query(positionQuery, [eventId]);
-    const nextPosition = posRows[0].next_position;
-
     const query = `
       INSERT INTO event_songs (event_id, song_id, position)
-      VALUES ($1, $2, $3)
+      SELECT $1, $2, COALESCE(MAX(position), 0) + 1
+      FROM event_songs
+      WHERE event_id = $1
       RETURNING *;
     `;
-    const { rows } = await pool.query(query, [eventId, songId, nextPosition]);
+    const { rows } = await pool.query(query, [eventId, songId]);
     return rows[0];
   }
 

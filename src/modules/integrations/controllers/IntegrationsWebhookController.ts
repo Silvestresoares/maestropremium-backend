@@ -279,11 +279,18 @@ export class IntegrationsWebhookController {
     const fileName = `${safeTitle}.pdf`;
     const base64 = pdfBuffer.toString('base64');
 
+    const { rows: orgRows } = await pool.query(
+      'SELECT evolution_instance FROM organizations WHERE id = $1 LIMIT 1',
+      [organization_id]
+    );
+    const instance = orgRows[0]?.evolution_instance || undefined;
+
     const result = await evolutionService.sendMediaBase64(
       to,
       fileName,
       base64,
-      caption || `Cifra: ${songData.title}`
+      caption || `Cifra: ${songData.title}`,
+      instance ? { instance } : undefined
     );
 
     return response.status(200).json({ ok: true, fileName, evolution: result });

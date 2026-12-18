@@ -8,8 +8,12 @@ export class WebhookController {
     const expectedTokenProd = process.env.ASAAS_WEBHOOK_TOKEN;
     const expectedTokenTest = process.env.ASAAS_WEBHOOK_TOKEN_TEST;
 
-    // Se a API exige tokens, mas nenhum dos dois bate com o token recebido
-    if ((expectedTokenProd || expectedTokenTest) && asaasToken !== expectedTokenProd && asaasToken !== expectedTokenTest) {
+    // Fail-closed em produção: se nenhum token estiver configurado, rejeita o webhook
+    if (!expectedTokenProd && !expectedTokenTest) {
+      if (process.env.NODE_ENV === 'production') {
+        return res.status(401).send('Webhook token not configured');
+      }
+    } else if (asaasToken !== expectedTokenProd && asaasToken !== expectedTokenTest) {
       return res.status(401).send('Unauthorized Webhook');
     }
 

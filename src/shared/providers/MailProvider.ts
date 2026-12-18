@@ -14,16 +14,20 @@ class MailProvider {
     this.transporter = nodemailer.createTransport({
       service: 'gmail',
       auth: {
-        user: process.env.SMTP_USER || 'silvestresoares.educ@gmail.com',
-        pass: process.env.SMTP_PASS || 'kivapaxbhqxcvjri',
+        user: process.env.SMTP_USER,
+        pass: process.env.SMTP_PASS,
       },
     });
   }
 
   async sendMail({ to, subject, body, fromName }: SendMailData): Promise<void> {
+    if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
+      throw new Error('Configuração SMTP ausente (SMTP_USER / SMTP_PASS).');
+    }
+
     try {
       await this.transporter.sendMail({
-        from: `"${fromName || 'Tom & Ordem'}" <${process.env.SMTP_USER || 'silvestresoares.educ@gmail.com'}>`,
+        from: `"${fromName || 'Tom & Ordem'}" <${process.env.SMTP_USER}>`,
         to,
         subject,
         html: body,

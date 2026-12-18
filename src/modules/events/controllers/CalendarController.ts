@@ -1,4 +1,4 @@
-﻿import { Request, Response } from 'express';
+import { Request, Response } from 'express';
 import { pool } from '../../../config/database';
 import * as ics from 'ics';
 import { EventAttributes } from 'ics';
@@ -33,7 +33,7 @@ export class CalendarController {
             ? event.description + '\n\nAcesse o Tom & Ordem para ver o repertorio.'
             : 'Acesse o Tom & Ordem para ver o repertorio e os arquivos da liturgia.',
           location: 'Igreja',
-          url: `https://maestro-cifras.com.br/dashboard/events/${event.id}`,
+          url: `${(process.env.FRONTEND_URL || 'https://tomeordem.vercel.app').replace(/\/+$/, '')}/dashboard/events/${event.id}/setlist`,
           status: 'CONFIRMED',
           busyStatus: 'BUSY'
         } as EventAttributes;

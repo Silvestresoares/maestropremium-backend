@@ -1,27 +1,91 @@
 import 'dotenv/config';
 import http from 'http';
 import { Server } from 'socket.io';
+import jwt from 'jsonwebtoken';
 import { app } from './src/shared/infra/http/app';
 import { pool } from './src/config/database';
 const PORT = process.env.PORT || 3333;
 
+const allowedSocketOrigins = new Set(
+  [
+    process.env.FRONTEND_URL,
+    'https://tomeordem.vercel.app',
+    'http://localhost:5173',
+    'http://localhost:4173',
+    ...(process.env.CORS_ORIGINS ? process.env.CORS_ORIGINS.split(',').map((o) => o.trim()) : []),
+  ]
+    .filter(Boolean)
+    .map((o) => String(o).replace(/\/+$/, ''))
+);
+
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
-    origin: '*',
-    methods: ['GET', 'POST']
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      const normalized = origin.replace(/\/+$/, '');
+      if (allowedSocketOrigins.has(normalized)) {
+        return callback(null, true);
+      }
+      return callback(new Error('Origem não permitida pelo CORS do Socket.io'));
+    },
+    methods: ['GET', 'POST'],
+    credentials: true,
+  }
+});
+
+io.use((socket, next) => {
+  const rawToken =
+    socket.handshake.auth?.token ||
+    socket.handshake.headers?.authorization?.replace(/^Bearer\s+/i, '');
+
+  if (!rawToken || !process.env.JWT_SECRET) {
+    return next(new Error('Não autorizado no Socket.io'));
+  }
+
+  try {
+    const decoded = jwt.verify(String(rawToken), process.env.JWT_SECRET) as {
+      sub?: string;
+      id?: string;
+      role?: string;
+      organization_id?: string;
+      is_super_admin?: boolean;
+    };
+    socket.data.user = {
+      id: decoded.sub || decoded.id,
+      role: decoded.role,
+      organization_id: decoded.organization_id,
+      is_super_admin: decoded.is_super_admin,
+    };
+    return next();
+  } catch {
+    return next(new Error('Token Socket.io inválido'));
   }
 });
 
 io.on('connection', (socket) => {
   console.log(`🔌 [Socket]: Usuário conectado: ${socket.id}`);
 
-  // Entrar na sala do evento
-  socket.on('join_event', (eventId) => {
-    socket.join(`event_${eventId}`);
-    console.log(`👥 [Socket]: Usuário ${socket.id} entrou no evento ${eventId}`);
-    // Notifica os outros membros da sala que alguém entrou/reconectou
-    socket.to(`event_${eventId}`).emit('follower_joined');
+  // Entrar na sala do evento (validando pertencimento ao tenant)
+  socket.on('join_event', async (eventId) => {
+    try {
+      const user = socket.data.user;
+      if (!user?.is_super_admin) {
+        const { rows } = await pool.query(
+          'SELECT 1 FROM events WHERE id = $1 AND organization_id = $2 LIMIT 1',
+          [eventId, user?.organization_id]
+        );
+        if (rows.length === 0) {
+          socket.emit('sync_error', 'Evento não encontrado ou sem permissão.');
+          return;
+        }
+      }
+      socket.join(`event_${eventId}`);
+      console.log(`👥 [Socket]: Usuário ${socket.id} entrou no evento ${eventId}`);
+      socket.to(`event_${eventId}`).emit('follower_joined');
+    } catch (err) {
+      console.error('Erro ao validar join_event:', err);
+    }
   });
 
   // Solicitar liderança

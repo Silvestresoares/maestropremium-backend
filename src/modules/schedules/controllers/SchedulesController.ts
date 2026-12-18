@@ -10,7 +10,7 @@ export class SchedulesController {
       const validatedData = createEventSchema.parse(request.body);
       
       const schedulesRepository = new SchedulesRepository();
-      const event = await schedulesRepository.createEvent(validatedData);
+      const event = await schedulesRepository.createEvent(validatedData, request.user!.organization_id);
 
       return response.status(201).json(event);
     } catch (error) {

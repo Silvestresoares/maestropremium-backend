@@ -22,13 +22,13 @@ export interface ScheduleRow {
 
 export class SchedulesRepository {
   // Cria um novo evento (Culto/Ensaio)
-  async createEvent({ title, description, date_time }: CreateEventRawData): Promise<EventRow> {
+  async createEvent({ title, description, date_time }: CreateEventRawData, organization_id: string): Promise<EventRow> {
     const query = `
-      INSERT INTO events (title, description, date_time)
-      VALUES ($1, $2, $3)
+      INSERT INTO events (title, description, date_time, organization_id)
+      VALUES ($1, $2, $3, $4)
       RETURNING id, title, description, date_time, created_at;
     `;
-    const result = await pool.query(query, [title, description || null, date_time]);
+    const result = await pool.query(query, [title, description || null, date_time, organization_id]);
     return result.rows[0];
   }
 

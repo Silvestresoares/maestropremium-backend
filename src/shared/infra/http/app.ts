@@ -97,18 +97,6 @@ app.get('/health', (request: Request, response: Response) => {
   });
 });
 
-app.get('/perfil', isAuthenticated, (request: Request, response: Response) => {
-  // Como o middleware isAuthenticated passou, nós já sabemos que o request.user existe.
-  // Para evitar criar uma interface só para isso aqui, podemos usar "as any" 
-  // só nesta linha de teste para matar a reclamação do TypeScript:
-  const userId = request.user?.id;
-
-  return response.json({
-    message: "Acesso liberado!",
-    userId: userId
-  });
-});
-
 app.use(errorHandler);
 
 export { app };

@@ -14,7 +14,7 @@ export class DeleteSongService {
       throw new AppError('Música não encontrada.', 404);
     }
 
-    if (song.file_url) {
+    if (song.file_url && !/^https?:\/\//i.test(song.file_url)) {
       const filePath = path.resolve(__dirname, '..', '..', '..', '..', 'uploads', song.file_url);
       try {
         if (fs.existsSync(filePath)) {

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { SkillsController } from './controllers/SkillsController';
-import { isAuthenticated } from '../../shared/infra/http/middlewares/isAuthenticated';
+import { isAdmin } from '../../shared/infra/http/middlewares/isAdmin';
 
 const skillsRoutes = Router();
 const skillsController = new SkillsController();
@@ -9,9 +9,9 @@ const skillsController = new SkillsController();
 skillsRoutes.get('/', skillsController.list);
 skillsRoutes.get('/:id', skillsController.show);
 
-// Protegidas para administradores (ou qualquer pessoa autenticada, baseado na regra de negócios)
-skillsRoutes.post('/', isAuthenticated, skillsController.create);
-skillsRoutes.put('/:id', isAuthenticated, skillsController.update);
-skillsRoutes.delete('/:id', isAuthenticated, skillsController.delete);
+// Protegidas para administradores
+skillsRoutes.post('/', isAdmin, skillsController.create);
+skillsRoutes.put('/:id', isAdmin, skillsController.update);
+skillsRoutes.delete('/:id', isAdmin, skillsController.delete);
 
 export { skillsRoutes };

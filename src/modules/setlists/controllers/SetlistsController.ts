@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { z } from 'zod';
 import { SetlistsRepository } from '../repositories/SetlistsRepository';
 import { AddSongToSetlistService } from '../services/AddSongToSetlistService';
+import { EventsRepository } from '../../events/repositories/EventsRepository';
 import { PdfGenerator } from '../../../shared/utils/PdfGenerator';
 
 // Validação dos dados que chegam no corpo da requisição
@@ -18,9 +19,10 @@ export class SetlistsController {
   async show(req: Request, res: Response) {
     try {
       const { eventId } = req.params;
+      const organizationId = req.user!.organization_id;
       const repo = new SetlistsRepository();
       
-      const setlist = await repo.getSetlistByEventId(eventId);
+      const setlist = await repo.getSetlistByEventId(eventId, organizationId);
       
       return res.status(200).json(setlist);
     } catch (error) {
@@ -33,7 +35,14 @@ export class SetlistsController {
   async addSong(req: Request, res: Response) {
     try {
       const { eventId } = req.params;
+      const organizationId = req.user!.organization_id;
       const { song_id, position, tone, capo } = addSongSchema.parse(req.body);
+
+      const eventsRepo = new EventsRepository();
+      const event = await eventsRepo.findById(eventId, organizationId);
+      if (!event) {
+        return res.status(404).json({ error: 'Evento não encontrado.' });
+      }
 
       const addSongService = new AddSongToSetlistService();
       
@@ -57,10 +66,14 @@ export class SetlistsController {
   async updateSong(req: Request, res: Response) {
     try {
       const { eventId, songId } = req.params;
+      const organizationId = req.user!.organization_id;
       const { tone, capo } = req.body;
       const repo = new SetlistsRepository();
       
-      const eventSong = await repo.updateSong(eventId, songId, tone, capo);
+      const eventSong = await repo.updateSong(eventId, songId, tone, capo, organizationId);
+      if (!eventSong) {
+        return res.status(404).json({ error: 'Música não encontrada no repertório deste evento.' });
+      }
       return res.status(200).json(eventSong);
     } catch (error) {
       console.error(error);
@@ -72,9 +85,10 @@ export class SetlistsController {
   async removeSong(req: Request, res: Response) {
     try {
       const { eventId, songId } = req.params;
+      const organizationId = req.user!.organization_id;
       const repo = new SetlistsRepository();
       
-      await repo.removeSong(eventId, songId);
+      await repo.removeSong(eventId, songId, organizationId);
       
       return res.status(204).send();
     } catch (error) {
@@ -86,9 +100,10 @@ export class SetlistsController {
   async exportPdf(req: Request, res: Response) {
     try {
       const { eventId } = req.params;
+      const organizationId = req.user!.organization_id;
       const repo = new SetlistsRepository();
       
-      const setlistSongs = await repo.getSetlistByEventId(eventId);
+      const setlistSongs = await repo.getSetlistByEventId(eventId, organizationId);
 
       // Aqui poderíamos buscar dados do evento também, mas passaremos um mock simples para o PdfGenerator
       const eventInfo = { id: eventId }; 

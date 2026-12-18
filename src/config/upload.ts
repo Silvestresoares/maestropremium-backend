@@ -24,4 +24,7 @@ const storage = new CloudinaryStorage({
 
 export const uploadConfig = {
   storage: storage,
+  limits: {
+    fileSize: 50 * 1024 * 1024, // 50MB
+  },
 };

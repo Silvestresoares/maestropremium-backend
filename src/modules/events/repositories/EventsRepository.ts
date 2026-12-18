@@ -165,11 +165,11 @@ export class EventsRepository {
           '[]'::json
         ) AS attachments
       FROM events e
-      WHERE e.id = $1;
+      WHERE e.id = $1 AND e.organization_id = $2;
     `;
     
     
-    const { rows } = await pool.query(query, [id]);
+    const { rows } = await pool.query(query, [id, organization_id]);
     
     // Retorna o evento encontrado ou undefined se não existir
     const [event] = decryptTeamMembers(rows);
