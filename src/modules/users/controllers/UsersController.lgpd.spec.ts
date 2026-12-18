@@ -1,3 +1,6 @@
+jest.mock('puppeteer', () => ({ launch: jest.fn() }));
+jest.mock('@sparticuz/chromium', () => ({ executablePath: jest.fn() }));
+
 import request from 'supertest';
 import { app } from '../../../shared/infra/http/app';
 import { pool } from '../../../config/database';

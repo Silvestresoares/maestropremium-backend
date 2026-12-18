@@ -15,7 +15,7 @@ const poolConfig: PoolConfig = process.env.DATABASE_URL
 
 poolConfig.max = 20;
 poolConfig.idleTimeoutMillis = 30000;
-poolConfig.connectionTimeoutMillis = 2000;
+poolConfig.connectionTimeoutMillis = 10000;
 
 // Configuração dinâmica de SSL para ambientes Cloud/Produção (Neon.tech requer SSL)
 if (process.env.DB_SSL === 'true' || process.env.DATABASE_URL) {
