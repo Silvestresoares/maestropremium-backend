@@ -102,17 +102,54 @@ export class SetlistsController {
       const { eventId } = req.params;
       const organizationId = req.user!.organization_id;
       const repo = new SetlistsRepository();
-      
+      const eventsRepo = new EventsRepository();
+
+      const event = await eventsRepo.findById(eventId, organizationId);
+      if (!event) {
+        return res.status(404).json({ error: 'Evento não encontrado.' });
+      }
+
       const setlistSongs = await repo.getSetlistByEventId(eventId, organizationId);
 
-      // Aqui poderíamos buscar dados do evento também, mas passaremos um mock simples para o PdfGenerator
-      const eventInfo = { id: eventId }; 
+      // Busca ordem do culto se a tabela já existir
+      let serviceFlow: any[] = [];
+      try {
+        const { pool } = await import('../../../config/database');
+        const flowRes = await pool.query(
+          'SELECT id, title, duration_minutes, notes, position FROM event_service_items WHERE event_id = $1 ORDER BY position ASC;',
+          [eventId]
+        );
+        serviceFlow = flowRes.rows;
+      } catch {
+        serviceFlow = [];
+      }
 
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="Repertorio-${eventId}.pdf"`);
+      try {
+        const { PuppeteerGenerator } = require('../../../shared/utils/PuppeteerGenerator');
+        const baseUrl = (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '');
+        const printUrl = `${baseUrl}/print-setlist/${eventId}`;
 
-      PdfGenerator.generateSetlistPdf(eventInfo, setlistSongs, res);
+        const pdfBuffer = await PuppeteerGenerator.generatePdf(
+          printUrl,
+          'cifra-pro',
+          '2',
+          {
+            id: eventId,
+            event,
+            songs: setlistSongs,
+            service_flow: serviceFlow,
+          }
+        );
 
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="Repertorio-${eventId}.pdf"`);
+        return res.send(pdfBuffer);
+      } catch (puppeteerErr) {
+        console.warn('[SetlistsController] Puppeteer falhou ao gerar caderno, usando PdfGenerator fallback:', puppeteerErr);
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="Repertorio-${eventId}.pdf"`);
+        PdfGenerator.generateSetlistPdf(event, setlistSongs, res);
+      }
     } catch (error: any) {
       console.error('Erro ao gerar PDF do repertório:', error);
       return res.status(500).json({ error: 'Erro interno ao gerar PDF do repertório.' });

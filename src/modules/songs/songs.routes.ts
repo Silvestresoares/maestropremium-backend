@@ -63,4 +63,8 @@ songsRoutes.put('/:id/sections', isAdmin, sectionsController.update.bind(section
 // Arranjo Personalizado (Live ReOrder)
 songsRoutes.put('/:id/arrangement', isAuthenticated, arrangementController.save.bind(arrangementController));
 
+// Tom preferido por ministro
+songsRoutes.get('/:id/minister-tones', isAuthenticated, songsController.getMinisterTones.bind(songsController));
+songsRoutes.put('/:id/minister-tones', isAuthenticated, songsController.saveMinisterTone.bind(songsController));
+
 export { songsRoutes };

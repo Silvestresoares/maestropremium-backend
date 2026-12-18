@@ -307,7 +307,7 @@ export class EventsController {
   async addTeamMember(req: Request, res: Response) {
     try {
       const { id } = req.params;
-      const { user_id, assignment } = req.body;
+      const { user_id, assignment, force } = req.body;
 
       if (!user_id || !assignment) {
         return res.status(400).json({ error: 'ID do usuário e função são obrigatórios.' });
@@ -318,6 +318,48 @@ export class EventsController {
       const event = await eventsRepository.findById(id, currentUser?.organization_id);
       if (!event) {
         return res.status(404).json({ error: 'Evento não encontrado ou sem permissão.' });
+      }
+
+      if (!force && currentUser?.organization_id) {
+        const { pool } = await import('../../../config/database');
+        const { ensureBlockoutsTable } = await import('../../schedules/controllers/SchedulesController');
+        await ensureBlockoutsTable();
+
+        const blockoutRes = await pool.query(
+          `SELECT start_date, end_date, reason
+           FROM user_blockout_dates
+           WHERE user_id = $1 AND organization_id = $2 AND ($3::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date BETWEEN start_date AND end_date
+           LIMIT 1`,
+          [user_id, currentUser.organization_id, event.date_time]
+        );
+
+        if (blockoutRes.rows.length > 0) {
+          const b = blockoutRes.rows[0];
+          return res.status(409).json({
+            error: `Músico marcou indisponibilidade nesta data${b.reason ? ` (${b.reason})` : ''}.`,
+            conflict_type: 'blockout',
+            details: b,
+          });
+        }
+
+        const doubleBookedRes = await pool.query(
+          `SELECT e.id, e.title, e.date_time
+           FROM event_team et
+           JOIN events e ON e.id = et.event_id
+           WHERE et.user_id = $1 AND e.organization_id = $2 AND e.id <> $3
+             AND ABS(EXTRACT(EPOCH FROM (e.date_time - $4::timestamptz))) <= 7200
+           LIMIT 1`,
+          [user_id, currentUser.organization_id, id, event.date_time]
+        );
+
+        if (doubleBookedRes.rows.length > 0) {
+          const conflictEvent = doubleBookedRes.rows[0];
+          return res.status(409).json({
+            error: `Músico já está escalado em "${conflictEvent.title}" em horário próximo.`,
+            conflict_type: 'double_booked',
+            details: conflictEvent,
+          });
+        }
       }
 
       const eventTeamRepository = new EventTeamRepository();
@@ -393,6 +435,42 @@ export class EventsController {
       
       if (teamMembers.length === 0) {
         return res.status(400).json({ error: 'A equipe selecionada não possui membros.' });
+      }
+
+      if (!req.body?.force && currentUser?.organization_id) {
+        const { pool } = await import('../../../config/database');
+        const { ensureBlockoutsTable } = await import('../../schedules/controllers/SchedulesController');
+        await ensureBlockoutsTable();
+
+        const memberIds = teamMembers.map((m: any) => m.user_id);
+        const { rows: blockouts } = await pool.query(
+          `SELECT user_id, reason
+           FROM user_blockout_dates
+           WHERE organization_id = $1
+             AND user_id = ANY($2::uuid[])
+             AND ($3::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date BETWEEN start_date AND end_date`,
+          [currentUser.organization_id, memberIds, event.date_time]
+        );
+
+        if (blockouts.length > 0) {
+          const blockMap = new Map<string, string | null>();
+          for (const b of blockouts) {
+            blockMap.set(String(b.user_id), b.reason || null);
+          }
+          const conflicts = teamMembers
+            .filter((m: any) => blockMap.has(String(m.user_id)))
+            .map((m: any) => ({
+              user_id: m.user_id,
+              name: m.name,
+              reason: blockMap.get(String(m.user_id)) || null,
+            }));
+
+          return res.status(409).json({
+            error: `Há ${conflicts.length} integrante(s) desta equipe com indisponibilidade nesta data.`,
+            conflict_type: 'team_blockouts',
+            conflicts,
+          });
+        }
       }
 
       // Insert all members into the event_team table in a single transaction
@@ -511,6 +589,104 @@ export class EventsController {
     } catch (error) {
       console.error(error);
       return res.status(500).json({ error: 'Erro ao atualizar status na escala.' });
+    }
+  }
+
+  async listServiceFlow(req: Request, res: Response) {
+    try {
+      const { id } = req.params;
+      const currentUser = req.user!;
+      const eventsRepository = new EventsRepository();
+      const event = await eventsRepository.findById(id, currentUser.organization_id);
+      if (!event) {
+        return res.status(404).json({ error: 'Evento não encontrado.' });
+      }
+
+      const { pool } = await import('../../../config/database');
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS event_service_items (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+          title VARCHAR(255) NOT NULL,
+          duration_minutes INT NOT NULL DEFAULT 5,
+          notes TEXT,
+          position INT NOT NULL DEFAULT 1,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+
+      const { rows } = await pool.query(
+        'SELECT * FROM event_service_items WHERE event_id = $1 ORDER BY position ASC, created_at ASC;',
+        [id]
+      );
+      return res.json(rows);
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ error: 'Erro ao buscar ordem do culto.' });
+    }
+  }
+
+  async addServiceFlowItem(req: Request, res: Response) {
+    try {
+      const { id } = req.params;
+      const { title, duration_minutes, notes } = req.body;
+      const currentUser = req.user!;
+
+      if (!title || typeof title !== 'string' || !title.trim()) {
+        return res.status(400).json({ error: 'Título do momento é obrigatório.' });
+      }
+
+      const eventsRepository = new EventsRepository();
+      const event = await eventsRepository.findById(id, currentUser.organization_id);
+      if (!event) {
+        return res.status(404).json({ error: 'Evento não encontrado.' });
+      }
+
+      const { pool } = await import('../../../config/database');
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS event_service_items (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+          title VARCHAR(255) NOT NULL,
+          duration_minutes INT NOT NULL DEFAULT 5,
+          notes TEXT,
+          position INT NOT NULL DEFAULT 1,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+
+      const duration = Math.max(1, Math.min(240, Number(duration_minutes) || 5));
+      const { rows } = await pool.query(
+        `INSERT INTO event_service_items (event_id, title, duration_minutes, notes, position)
+         SELECT $1, $2, $3, $4, COALESCE(MAX(position), 0) + 1
+         FROM event_service_items
+         WHERE event_id = $1
+         RETURNING *;`,
+        [id, title.trim(), duration, typeof notes === 'string' && notes.trim() ? notes.trim() : null]
+      );
+      return res.status(201).json(rows[0]);
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ error: 'Erro ao adicionar item na ordem do culto.' });
+    }
+  }
+
+  async removeServiceFlowItem(req: Request, res: Response) {
+    try {
+      const { id, itemId } = req.params;
+      const currentUser = req.user!;
+      const eventsRepository = new EventsRepository();
+      const event = await eventsRepository.findById(id, currentUser.organization_id);
+      if (!event) {
+        return res.status(404).json({ error: 'Evento não encontrado.' });
+      }
+
+      const { pool } = await import('../../../config/database');
+      await pool.query('DELETE FROM event_service_items WHERE id = $1 AND event_id = $2;', [itemId, id]);
+      return res.status(204).send();
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ error: 'Erro ao remover item da ordem do culto.' });
     }
   }
 }

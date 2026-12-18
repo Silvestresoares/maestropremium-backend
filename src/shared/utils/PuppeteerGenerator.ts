@@ -12,17 +12,20 @@ export class PuppeteerGenerator {
       const page = await browser.newPage();
 
       if (songData) {
-        // 1. Injeta os dados da música diretamente no contexto da página antes de qualquer script rodar
-        await page.evaluateOnNewDocument((data: any) => {
-          (globalThis as any).__INITIAL_SONG_DATA__ = data;
-        }, songData);
+        // 1. Injeta os dados diretamente no contexto da página antes de qualquer script rodar
+        await page.evaluateOnNewDocument((data: any, isSetlistUrl: boolean) => {
+          if (isSetlistUrl) {
+            (globalThis as any).__INITIAL_SETLIST_DATA__ = data;
+          } else {
+            (globalThis as any).__INITIAL_SONG_DATA__ = data;
+          }
+        }, songData, url.includes('/print-setlist/'));
 
-        // 2. Intercepta chamadas de rede da página para a API de músicas
-        // Evita erro de rede (Network Error) causado por loopback do Docker na VPS ao chamar a própria URL pública
+        // 2. Intercepta chamadas de rede da página para evitar Network Error de loopback na VPS
         await page.setRequestInterception(true);
         page.on('request', (req: any) => {
           const reqUrl = req.url();
-          if (songData.id && reqUrl.includes(`/songs/${songData.id}`)) {
+          if (songData.id && !url.includes('/print-setlist/') && reqUrl.includes(`/songs/${songData.id}`)) {
             req.respond({
               status: 200,
               contentType: 'application/json',
@@ -31,6 +34,16 @@ export class PuppeteerGenerator {
                 'access-control-allow-headers': '*',
               },
               body: JSON.stringify(songData),
+            });
+          } else if (songData.id && url.includes('/print-setlist/') && reqUrl.includes(`/setlists/${songData.id}`)) {
+            req.respond({
+              status: 200,
+              contentType: 'application/json',
+              headers: {
+                'access-control-allow-origin': '*',
+                'access-control-allow-headers': '*',
+              },
+              body: JSON.stringify(songData.songs || []),
             });
           } else {
             req.continue();

@@ -169,4 +169,38 @@ export class SongsController {
       response.status(500).json({ error: err?.message || 'Internal server error while generating PDF' });
     }
   }
+
+  async getMinisterTones(request: Request, response: Response): Promise<Response> {
+    const { id } = request.params;
+    const currentUser = request.user!;
+    const { SongsRepository } = await import('../repositories/SongsRepository');
+    const repo = new SongsRepository();
+    const song = await repo.findById(id, currentUser.organization_id);
+    if (!song) {
+      return response.status(404).json({ error: 'Música não encontrada.' });
+    }
+    const tones = await repo.getMinisterTones(id);
+    return response.json(tones);
+  }
+
+  async saveMinisterTone(request: Request, response: Response): Promise<Response> {
+    const { id } = request.params;
+    const { user_id, preferred_tone } = request.body;
+    const currentUser = request.user!;
+
+    if (!preferred_tone || typeof preferred_tone !== 'string') {
+      return response.status(400).json({ error: 'Tom preferido é obrigatório.' });
+    }
+
+    const targetUserId = user_id && currentUser.role === 'admin' ? String(user_id) : currentUser.id;
+    const { SongsRepository } = await import('../repositories/SongsRepository');
+    const repo = new SongsRepository();
+    const song = await repo.findById(id, currentUser.organization_id);
+    if (!song) {
+      return response.status(404).json({ error: 'Música não encontrada.' });
+    }
+
+    const saved = await repo.upsertMinisterTone(id, targetUserId, preferred_tone.trim());
+    return response.status(200).json(saved);
+  }
 }

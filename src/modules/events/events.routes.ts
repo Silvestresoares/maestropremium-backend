@@ -33,4 +33,9 @@ eventsRoutes.delete('/:id/team/:userId', isAdmin, eventsController.removeTeamMem
 eventsRoutes.post('/:id/attachments', isAdmin, upload.single('file'), eventsController.uploadAttachment);
 eventsRoutes.delete('/:id/attachments/:attachmentId', isAdmin, eventsController.removeAttachment);
 
+// Ordem do culto (Service Flow)
+eventsRoutes.get('/:id/flow', isAuthenticated, eventsController.listServiceFlow);
+eventsRoutes.post('/:id/flow', isAdmin, eventsController.addServiceFlowItem);
+eventsRoutes.delete('/:id/flow/:itemId', isAdmin, eventsController.removeServiceFlowItem);
+
 export { eventsRoutes };
