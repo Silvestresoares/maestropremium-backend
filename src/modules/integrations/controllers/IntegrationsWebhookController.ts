@@ -382,4 +382,15 @@ export class IntegrationsWebhookController {
       return response.status(502).json({ configured: true, state: 'error', error: message });
     }
   }
+
+  async disconnectEvolution(request: Request, response: Response): Promise<Response> {
+    try {
+      const instance = await this.resolveOrganizationEvolutionInstance(request.user?.organization_id);
+      const result = await evolutionService.disconnectInstance(instance ? { instance } : undefined);
+      return response.status(200).json(result);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Erro ao desconectar instância da Evolution API';
+      return response.status(502).json({ configured: true, state: 'error', error: message });
+    }
+  }
 }

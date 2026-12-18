@@ -25,6 +25,9 @@ integrationsRoutes.get('/evolution/status', isAuthenticated, isAdmin, (req, res)
 integrationsRoutes.post('/evolution/connect', isAuthenticated, isAdmin, (req, res) =>
   controller.connectEvolution(req, res)
 );
+integrationsRoutes.post('/evolution/disconnect', isAuthenticated, isAdmin, (req, res) =>
+  controller.disconnectEvolution(req, res)
+);
 integrationsRoutes.get('/settings', isAuthenticated, isAdmin, (req, res) =>
   controller.getSettings(req, res)
 );

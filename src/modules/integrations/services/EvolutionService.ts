@@ -145,6 +145,38 @@ export class EvolutionService {
     }
   }
 
+  async disconnectInstance(override?: EvolutionConfig) {
+    const { baseUrl, apiKey, instance } = this.getConfig(override);
+    if (!baseUrl || !apiKey || !instance) {
+      return { configured: false, state: 'unconfigured' };
+    }
+
+    try {
+      await axios.delete(
+        `${baseUrl}/instance/logout/${encodeURIComponent(instance)}`,
+        {
+          headers: { apikey: apiKey },
+          timeout: 10000,
+        }
+      );
+
+      return {
+        configured: true,
+        instance,
+        state: 'close',
+      };
+    } catch (error: unknown) {
+      if (axios.isAxiosError(error) && error.response?.status === 404) {
+        return {
+          configured: true,
+          instance,
+          state: 'close',
+        };
+      }
+      throw error;
+    }
+  }
+
   async sendText(to: string, text: string, override?: EvolutionConfig) {
     const { baseUrl, apiKey, instance } = this.getConfig(override);
     const number = normalizePhone(to);

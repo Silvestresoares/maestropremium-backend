@@ -65,6 +65,7 @@ jest.mock('../services/EvolutionService', () => ({
   evolutionService: {
     getConnectionState: jest.fn(),
     connectInstance: jest.fn(),
+    disconnectInstance: jest.fn(),
     sendMediaBase64: (...args: unknown[]) => mockSendMediaBase64(...args),
   },
 }));
@@ -452,5 +453,27 @@ describe('IntegrationsWebhookController', () => {
 
     expect(evolutionService.connectInstance).toHaveBeenCalledWith({ instance: 'maestro_550e8400e29b' });
     expect(mockStatus).toHaveBeenCalledWith(200);
+  });
+
+  it('deve desconectar instância ao chamar disconnectEvolution', async () => {
+    const { evolutionService } = require('../services/EvolutionService');
+    evolutionService.disconnectInstance.mockResolvedValue({
+      configured: true,
+      instance: 'igreja-1',
+      state: 'close',
+    });
+    mockPoolQuery.mockResolvedValueOnce({ rows: [{ evolution_instance: 'igreja-1' }] });
+
+    const req = {
+      user: { id: 'usr-1', organization_id: 'org-1', role: 'admin', is_super_admin: false },
+    } as unknown as Request;
+
+    await controller.disconnectEvolution(req, mockResponse as Response);
+
+    expect(evolutionService.disconnectInstance).toHaveBeenCalledWith({ instance: 'igreja-1' });
+    expect(mockStatus).toHaveBeenCalledWith(200);
+    expect(mockJson).toHaveBeenCalledWith(
+      expect.objectContaining({ instance: 'igreja-1', state: 'close' })
+    );
   });
 });
