@@ -1,0 +1,76 @@
+{
+  "name": "Maestro Cifras - Lembrete de Ensaio e Repertório (Confirmados)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "hours", "hoursInterval": 6 }]
+        }
+      },
+      "id": "cron-trigger",
+      "name": "A cada 6 horas",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{$env.MAESTRO_API_URL}}/integrations/confirmed-repertoire-reminders?hours=24",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-maestro-secret", "value": "={{$env.N8N_WEBHOOK_SECRET}}" }
+          ]
+        }
+      },
+      "id": "fetch-confirmed",
+      "name": "Buscar Confirmados e Repertório",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "reminders",
+        "options": {}
+      },
+      "id": "split-reminders",
+      "name": "Separar Músicos Confirmados",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.EVOLUTION_API_URL}}/message/sendText/{{$json.evolution_instance || $env.EVOLUTION_DEFAULT_INSTANCE}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{$env.EVOLUTION_API_KEY}}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n(() => {\n  const dt = new Date($json.event_date_time);\n  const dataHora = dt.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });\n  const listaMusicas = ($json.songs && $json.songs.length > 0)\n    ? $json.songs.map((s, i) => `${i + 1}. ${s.title}${s.tone ? ` (Tom: ${s.tone})` : ''}`).join('\\n')\n    : 'Repertório ainda será definido pelo líder.';\n  const obs = $json.event_description ? `\\n📝 *Detalhes / Ensaio:* ${$json.event_description}\\n` : '';\n  const text = `Oi, ${$json.user_name}! Tudo bem? 😊\\n\\nPassando para lembrar da sua escala confirmada para *${$json.event_title}*!\\n📅 *Quando:* ${dataHora}\\n🎸 *Função:* ${$json.assignment}${obs}\\n🎶 *Repertório:*\\n${listaMusicas}\\n\\n🔗 *Abrir cifras no Tom & Ordem:*\\n${$json.setlist_url}\\n\\nNos vemos lá! 🙏`;\n  return JSON.stringify({ number: $json.user_phone, text });\n})()\n}}"
+      },
+      "id": "send-repertoire-whatsapp",
+      "name": "Enviar Repertório no WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [940, 300]
+    }
+  ],
+  "connections": {
+    "A cada 6 horas": {
+      "main": [[{ "node": "Buscar Confirmados e Repertório", "type": "main", "index": 0 }]]
+    },
+    "Buscar Confirmados e Repertório": {
+      "main": [[{ "node": "Separar Músicos Confirmados", "type": "main", "index": 0 }]]
+    },
+    "Separar Músicos Confirmados": {
+      "main": [[{ "node": "Enviar Repertório no WhatsApp", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" }
+}

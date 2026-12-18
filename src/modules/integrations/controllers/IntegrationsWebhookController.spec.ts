@@ -476,4 +476,47 @@ describe('IntegrationsWebhookController', () => {
       expect.objectContaining({ instance: 'igreja-1', state: 'close' })
     );
   });
+
+  it('deve retornar lembretes de confirmados com repertório em getConfirmedRepertoireReminders', async () => {
+    mockPoolQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          event_id: 'evt-1',
+          event_title: 'Culto Domingo',
+          event_description: 'Ensaio às 17h30',
+          event_date_time: '2026-12-20T19:00:00.000Z',
+          evolution_instance: 'silvestre_soares',
+          user_id: 'usr-1',
+          user_name: 'Carlos',
+          user_phone: '5527999998888',
+          assignment: 'Violão',
+          songs: [{ title: 'Grande é o Senhor', tone: 'G' }],
+        },
+      ],
+    });
+
+    const req = {
+      headers: { 'x-maestro-secret': 'secret-123' },
+      query: { hours: '24' },
+    } as unknown as Request;
+
+    await controller.getConfirmedRepertoireReminders(req, mockResponse as Response);
+
+    expect(mockStatus).toHaveBeenCalledWith(200);
+    expect(mockJson).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hours: 24,
+        count: 1,
+        reminders: expect.arrayContaining([
+          expect.objectContaining({
+            event_title: 'Culto Domingo',
+            user_name: 'Carlos',
+            assignment: 'Violão',
+            songs: [{ title: 'Grande é o Senhor', tone: 'G' }],
+            setlist_url: expect.stringContaining('/dashboard/events/evt-1/setlist'),
+          }),
+        ]),
+      })
+    );
+  });
 });

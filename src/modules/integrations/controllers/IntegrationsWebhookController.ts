@@ -161,6 +161,79 @@ export class IntegrationsWebhookController {
     });
   }
 
+  async getConfirmedRepertoireReminders(request: Request, response: Response): Promise<Response> {
+    if (!isAuthorizedWebhook(request)) {
+      return response.status(401).json({ error: 'Unauthorized Webhook' });
+    }
+
+    const rawHours = Number(request.query.hours ?? 24);
+    const hours = Number.isFinite(rawHours) ? Math.min(Math.max(Math.trunc(rawHours), 1), 168) : 24;
+    const frontendUrl = (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '');
+
+    const query = `
+      WITH confirmed_members AS (
+        SELECT et.event_id, et.user_id, et.assignment
+        FROM event_team et
+        WHERE et.status = 'confirmado'
+        UNION
+        SELECT s.event_id, s.user_id, COALESCE(sk.name, 'Equipe') AS assignment
+        FROM schedules s
+        LEFT JOIN skills sk ON sk.id = s.skill_id
+        WHERE s.status = 'confirmado'
+      )
+      SELECT
+        e.id AS event_id,
+        e.title AS event_title,
+        e.description AS event_description,
+        e.date_time AS event_date_time,
+        o.evolution_instance,
+        u.id AS user_id,
+        u.name AS user_name,
+        u.phone AS user_phone,
+        cm.assignment,
+        COALESCE(
+          (
+            SELECT json_agg(
+              json_build_object(
+                'title', sg.title,
+                'tone', COALESCE(NULLIF(es.tone, ''), sg.tone)
+              ) ORDER BY es.position ASC
+            )
+            FROM event_songs es
+            INNER JOIN songs sg ON sg.id = es.song_id
+            WHERE es.event_id = e.id
+          ),
+          '[]'::json
+        ) AS songs
+      FROM confirmed_members cm
+      INNER JOIN events e ON e.id = cm.event_id
+      INNER JOIN users u ON u.id = cm.user_id
+      LEFT JOIN organizations o ON o.id = e.organization_id
+      WHERE e.date_time >= NOW()
+        AND e.date_time <= NOW() + ($1 || ' hours')::INTERVAL
+        AND u.phone IS NOT NULL
+        AND COALESCE((o.whatsapp_settings->>'reminders_24h')::boolean, true) = true
+      ORDER BY e.date_time ASC;
+    `;
+
+    const result = await pool.query(query, [String(hours)]);
+    const reminders = result.rows
+      .map((row) => ({
+        ...row,
+        user_name: row.user_name ? CryptoService.decrypt(row.user_name) : null,
+        user_phone: row.user_phone ? CryptoService.decrypt(row.user_phone) : null,
+        songs: Array.isArray(row.songs) ? row.songs : [],
+        setlist_url: `${frontendUrl}/dashboard/events/${row.event_id}/setlist`,
+      }))
+      .filter((r) => Boolean(r.user_phone));
+
+    return response.status(200).json({
+      hours,
+      count: reminders.length,
+      reminders,
+    });
+  }
+
   async sendSongPdf(request: Request, response: Response): Promise<Response> {
     if (!isAuthorizedWebhook(request)) {
       return response.status(401).json({ error: 'Unauthorized Webhook' });

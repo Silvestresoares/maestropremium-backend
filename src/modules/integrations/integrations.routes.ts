@@ -12,6 +12,11 @@ integrationsRoutes.post('/webhooks/n8n', (req, res) => controller.handleN8nWebho
 // Consulta de escalas próximas para lembretes automáticos via Cron no n8n
 integrationsRoutes.get('/upcoming-schedules', (req, res) => controller.getUpcomingSchedules(req, res));
 
+// Consulta de confirmados com repertório e detalhes do ensaio/culto
+integrationsRoutes.get('/confirmed-repertoire-reminders', (req, res) =>
+  controller.getConfirmedRepertoireReminders(req, res)
+);
+
 // Geração de PDF Cifra Pro e envio direto via Evolution API
 integrationsRoutes.post('/send-song-pdf', (req, res) => controller.sendSongPdf(req, res));
 
