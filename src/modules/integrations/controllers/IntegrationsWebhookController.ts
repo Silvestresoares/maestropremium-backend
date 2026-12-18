@@ -64,8 +64,11 @@ const updateSettingsSchema = z.object({
 
 function isAuthorizedWebhook(request: Request): boolean {
   const expectedSecret = process.env.N8N_WEBHOOK_SECRET;
+  if (!expectedSecret) {
+    return process.env.NODE_ENV !== 'production';
+  }
   const receivedSecret = request.headers['x-maestro-secret'];
-  return !expectedSecret || receivedSecret === expectedSecret;
+  return receivedSecret === expectedSecret;
 }
 
 /**

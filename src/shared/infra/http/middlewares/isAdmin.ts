@@ -21,7 +21,10 @@ export function isAdmin(request: Request, response: Response, next: NextFunction
   const [, token] = authHeader.split(' ');
 
   try {
-    const secret = process.env.JWT_SECRET || 'default-secret';
+    const secret = process.env.JWT_SECRET;
+    if (!secret) {
+      throw new AppError('Configuração de autenticação ausente.', 500);
+    }
     const decoded = verify(token, secret);
 
     const { sub, role, organization_id, is_super_admin } = decoded as TokenPayload;

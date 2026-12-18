@@ -29,7 +29,38 @@ const app = express();
 // Confia no proxy reverso (Nginx) para identificar o IP real do cliente via X-Forwarded-For
 app.set('trust proxy', 1);
 
-app.use(cors());
+const allowedOrigins = new Set(
+  [
+    process.env.FRONTEND_URL,
+    'https://tomeordem.vercel.app',
+    'http://localhost:5173',
+    'http://localhost:4173',
+    ...(process.env.CORS_ORIGINS ? process.env.CORS_ORIGINS.split(',').map((o) => o.trim()) : []),
+  ]
+    .filter(Boolean)
+    .map((o) => String(o).replace(/\/+$/, ''))
+);
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      const normalized = origin.replace(/\/+$/, '');
+      if (allowedOrigins.has(normalized)) {
+        return callback(null, true);
+      }
+      return callback(new Error('Origem não permitida pelo CORS'));
+    },
+    credentials: true,
+  })
+);
+
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 app.use('/files', express.static(path.resolve(__dirname, '..', '..', '..', '..', 'uploads')));

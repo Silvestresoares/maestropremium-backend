@@ -8,7 +8,6 @@ import { authLimiter } from '../../shared/infra/http/middlewares/rateLimiter';
 const usersRoutes = Router();
 const usersController = new UsersController();
 usersRoutes.use('/sessions', sessionsRouter);
-Router.prototype.use = usersRoutes.use('/sessions', sessionsRouter);
 
 // Definição da rota de cadastro PÚBLICA POST /users/register (Cria a Organização)
 usersRoutes.post('/register', authLimiter, usersController.register.bind(usersController));
