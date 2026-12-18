@@ -12,6 +12,7 @@ const upload = multer(uploadConfig);
 // Rotas (Autenticadas)
 eventsRoutes.get('/', isAuthenticated, eventsController.list);
 eventsRoutes.get('/:id', isAuthenticated, eventsController.show);
+eventsRoutes.patch('/:id/team/status', isAuthenticated, eventsController.updateMyTeamStatus);
 
 // Rotas protegidas (só administradores podem alterar)
 eventsRoutes.post('/', isAdmin, eventsController.create);

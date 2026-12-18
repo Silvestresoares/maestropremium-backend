@@ -3,6 +3,7 @@ import { UsersRepository } from '../repositories/UsersRepository';
 import { AppError } from '../../../shared/errors/AppError';
 import { z } from 'zod';
 import { strongPasswordSchema } from '../../../shared/utils/passwordPolicy';
+import { bumpUserTokenVersion } from '../../../shared/utils/tokenVersion';
 
 const updatePasswordSchema = z.object({
   oldPassword: z.string().min(1, 'Senha atual é obrigatória'),
@@ -33,7 +34,8 @@ export class UpdateUserPasswordService {
     // Hash da nova senha
     const hashedPassword = await bcrypt.hash(validatedData.newPassword, 10);
 
-    // Atualizar no banco
+    // Atualizar no banco e invalidar sessões antigas
     await usersRepository.updatePassword(userId, hashedPassword);
+    await bumpUserTokenVersion(userId);
   }
 }

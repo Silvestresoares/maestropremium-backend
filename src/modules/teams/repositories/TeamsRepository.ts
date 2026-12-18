@@ -32,6 +32,39 @@ export class TeamsRepository {
     return result.rows;
   }
 
+  async findAllWithMembers(organization_id: string): Promise<Array<TeamRow & { members: TeamMemberRow[] }>> {
+    const [teamsRes, membersRes] = await Promise.all([
+      pool.query('SELECT * FROM teams WHERE organization_id = $1 ORDER BY name ASC;', [organization_id]),
+      pool.query(
+        `SELECT tm.team_id, tm.user_id, tm.assignment, u.name
+         FROM team_members tm
+         JOIN teams t ON t.id = tm.team_id
+         JOIN users u ON tm.user_id = u.id
+         WHERE t.organization_id = $1;`,
+        [organization_id]
+      ),
+    ]);
+
+    const membersByTeam = new Map<string, TeamMemberRow[]>();
+    for (const row of membersRes.rows) {
+      if (row.name) {
+        try {
+          row.name = CryptoService.decrypt(row.name);
+        } catch {
+          // keep original if decryption fails
+        }
+      }
+      const list = membersByTeam.get(row.team_id) || [];
+      list.push(row);
+      membersByTeam.set(row.team_id, list);
+    }
+
+    return teamsRes.rows.map((team) => ({
+      ...team,
+      members: membersByTeam.get(team.id) || [],
+    }));
+  }
+
   async findById(id: string, organization_id: string): Promise<TeamRow | null> {
     const query = 'SELECT * FROM teams WHERE id = $1 AND organization_id = $2;';
     const result = await pool.query(query, [id, organization_id]);

@@ -20,16 +20,7 @@ export class TeamsController {
   async index(request: Request, response: Response): Promise<Response> {
     const currentUser = request.user!;
     const repository = new TeamsRepository();
-    
-    const teams = await repository.findAll(currentUser.organization_id);
-    
-    // Buscar membros para cada equipe (pode ser otimizado no futuro com JOIN, mas assim funciona para volume baixo)
-    const teamsWithMembers = await Promise.all(
-      teams.map(async (team) => {
-        const members = await repository.getMembers(team.id);
-        return { ...team, members };
-      })
-    );
+    const teamsWithMembers = await repository.findAllWithMembers(currentUser.organization_id);
 
     return response.json(teamsWithMembers);
   }

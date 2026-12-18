@@ -478,4 +478,39 @@ export class EventsController {
       return res.status(500).json({ error: 'Erro ao remover anexo.' });
     }
   }
+
+  async updateMyTeamStatus(req: Request, res: Response) {
+    try {
+      const { id } = req.params;
+      const { status, justification } = req.body;
+      const currentUser = req.user!;
+
+      if (status !== 'confirmado' && status !== 'recusado' && status !== 'pendente') {
+        return res.status(400).json({ error: 'Status inválido. Use confirmado, recusado ou pendente.' });
+      }
+
+      const eventsRepository = new EventsRepository();
+      const event = await eventsRepository.findById(id, currentUser.organization_id);
+      if (!event) {
+        return res.status(404).json({ error: 'Evento não encontrado.' });
+      }
+
+      const eventTeamRepository = new EventTeamRepository();
+      const updated = await eventTeamRepository.updateStatus(
+        id,
+        currentUser.id,
+        status,
+        typeof justification === 'string' ? justification.trim() : undefined
+      );
+
+      if (!updated) {
+        return res.status(404).json({ error: 'Você não está escalado neste evento.' });
+      }
+
+      return res.status(200).json(updated);
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ error: 'Erro ao atualizar status na escala.' });
+    }
+  }
 }

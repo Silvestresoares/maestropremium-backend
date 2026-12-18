@@ -1,5 +1,4 @@
-import puppeteer from 'puppeteer';
-import chromium from '@sparticuz/chromium';
+import { runWithBrowser } from './browserPool';
 
 export class PuppeteerGenerator {
   static async generatePdf(url: string, styleParam?: string, columnsParam?: string | number, songData?: any): Promise<Buffer> {
@@ -9,39 +8,7 @@ export class PuppeteerGenerator {
     const isCifraPro = styleParam === 'cifra-pro' || url.includes('style=cifra-pro') || url.includes('layout=cifra-pro');
     const isSingleColumn = String(columnsParam) === '1' || url.includes('columns=1');
 
-    let browser;
-
-    if (process.env.PUPPETEER_EXECUTABLE_PATH) {
-      // Configuração para Docker / Linux VPS com Chromium de sistema
-      browser = await puppeteer.launch({
-        executablePath: process.env.PUPPETEER_EXECUTABLE_PATH,
-        headless: true,
-        args: [
-          '--no-sandbox',
-          '--disable-setuid-sandbox',
-          '--disable-dev-shm-usage',
-          '--disable-gpu',
-          '--font-render-hinting=none',
-        ],
-      });
-    } else if (process.env.NODE_ENV === 'production' || process.env.RENDER) {
-      // Configuração para produção (Render, AWS, etc) usando puppeteer-core + sparticuz
-      chromium.setGraphicsMode = false;
-      const puppeteerCore = require('puppeteer-core');
-      browser = await puppeteerCore.launch({
-        executablePath: await chromium.executablePath(),
-        headless: true,
-        args: [...chromium.args, '--font-render-hinting=none'],
-      });
-    } else {
-      // Configuração para desenvolvimento local (Windows, Mac, Linux) usando pacote puppeteer completo
-      browser = await puppeteer.launch({
-        headless: true,
-        args: ['--no-sandbox', '--disable-setuid-sandbox'],
-      });
-    }
-
-    try {
+    return runWithBrowser(async (browser) => {
       const page = await browser.newPage();
 
       if (songData) {
@@ -488,8 +455,6 @@ export class PuppeteerGenerator {
 
       // Puppeteer returns a Uint8Array, we convert to Buffer
       return Buffer.from(pdfBuffer);
-    } finally {
-      await browser.close();
-    }
+    });
   }
 }

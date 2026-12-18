@@ -33,14 +33,20 @@ export class AuthenticateUserService {
     const lgpdRes = await pool.query('SELECT 1 FROM user_consents WHERE user_id = $1 LIMIT 1', [user.id]);
     const hasAcceptedTerms = (lgpdRes.rowCount ?? 0) > 0;
     
-    // 4. Gera o Token JWT
-    // Nota: O secret deve vir do seu .env
-    const secret = process.env.JWT_SECRET || 'default-secret';
+    // 4. Gera o Token JWT com token_version para invalidação em troca de senha
+    const secret = process.env.JWT_SECRET;
+    if (!secret) {
+      throw new AppError('JWT_SECRET não configurado no servidor.', 500);
+    }
+
+    const { getUserTokenVersion } = await import('../../../shared/utils/tokenVersion');
+    const tokenVersion = (await getUserTokenVersion(user.id)) ?? 1;
     
     const token = sign({ 
       role: activeRole, 
       organization_id: user.organization_id,
-      is_super_admin: user.is_super_admin 
+      is_super_admin: user.is_super_admin,
+      token_version: tokenVersion
     }, secret, {
       subject: user.id.toString(), // ID do usuário como "sub"
       expiresIn: '1d', // Token expira em 1 dia

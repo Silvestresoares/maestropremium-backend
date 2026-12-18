@@ -5,6 +5,7 @@ import { AppError } from '../../../shared/errors/AppError';
 import { hashResetToken } from './InviteLinkHelper';
 import { ensureOtpTableExists } from './SendResetOtpService';
 import { assertPasswordStrength } from '../../../shared/utils/passwordPolicy';
+import { ensureTokenVersionColumn } from '../../../shared/utils/tokenVersion';
 
 const MAX_OTP_ATTEMPTS = 5;
 
@@ -77,10 +78,11 @@ export class ResetPasswordService {
       }
 
       const hashedPassword = await bcrypt.hash(newPassword, 10);
+      await ensureTokenVersionColumn();
 
       await client.query('BEGIN');
       await client.query(
-        'UPDATE users SET password_hash = $1, reset_token = NULL, reset_token_expires = NULL WHERE id = $2',
+        'UPDATE users SET password_hash = $1, reset_token = NULL, reset_token_expires = NULL, token_version = COALESCE(token_version, 1) + 1 WHERE id = $2',
         [hashedPassword, userId]
       );
       await client.query('DELETE FROM password_reset_otps WHERE user_id = $1', [userId]);

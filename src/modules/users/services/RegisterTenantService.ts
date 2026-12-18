@@ -100,10 +100,16 @@ export class RegisterTenantService {
     }
 
     // Já devolve o token para ele entrar logado direto
-    const secret = process.env.JWT_SECRET || 'default-secret';
+    const secret = process.env.JWT_SECRET;
+    if (!secret) {
+      throw new AppError('JWT_SECRET não configurado no servidor.', 500);
+    }
+    const { getUserTokenVersion } = await import('../../../shared/utils/tokenVersion');
+    const tokenVersion = (await getUserTokenVersion(user.id)) ?? 1;
     const token = sign({ 
       role: 'admin', 
-      organization_id: newOrganizationId 
+      organization_id: newOrganizationId,
+      token_version: tokenVersion
     }, secret, {
       subject: user.id.toString(),
       expiresIn: '1d',

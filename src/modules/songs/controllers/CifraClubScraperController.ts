@@ -1,8 +1,7 @@
 import { Request, Response } from 'express';
 import CifraClub from 'cifraclub-wrapper';
 import * as cheerio from 'cheerio';
-import puppeteer from 'puppeteer';
-import chromium from '@sparticuz/chromium';
+import { runWithBrowser } from '../../../shared/utils/browserPool';
 
 export class CifraClubScraperController {
   async search(request: Request, response: Response): Promise<Response> {
@@ -80,50 +79,7 @@ export class CifraClubScraperController {
   }
 
   private async scrapeWithPuppeteer(url: string): Promise<{ rawText: string; tone: string }> {
-    let browser;
-
-    if (process.env.PUPPETEER_EXECUTABLE_PATH) {
-      browser = await puppeteer.launch({
-        executablePath: process.env.PUPPETEER_EXECUTABLE_PATH,
-        headless: true,
-        args: [
-          '--no-sandbox',
-          '--disable-setuid-sandbox',
-          '--disable-dev-shm-usage',
-          '--disable-gpu',
-          '--disable-blink-features=AutomationControlled',
-        ],
-      });
-    } else if (process.env.NODE_ENV === 'production' || process.env.RENDER) {
-      chromium.setGraphicsMode = false;
-      const puppeteerCore = require('puppeteer-core');
-      browser = await puppeteerCore.launch({
-        executablePath: await chromium.executablePath(),
-        headless: true,
-        args: [
-          ...chromium.args,
-          '--font-render-hinting=none',
-          '--disable-blink-features=AutomationControlled',
-          '--no-sandbox',
-          '--disable-setuid-sandbox',
-          '--disable-dev-shm-usage',
-          '--disable-gpu',
-        ],
-      });
-    } else {
-      browser = await puppeteer.launch({
-        headless: true,
-        args: [
-          '--no-sandbox',
-          '--disable-setuid-sandbox',
-          '--disable-dev-shm-usage',
-          '--disable-gpu',
-          '--disable-blink-features=AutomationControlled',
-        ],
-      });
-    }
-
-    try {
+    return runWithBrowser(async (browser) => {
       const page = await browser.newPage();
 
       // Bloqueia imagens, fontes, stylesheets e mídias para carregar em ~1s
@@ -185,11 +141,7 @@ export class CifraClubScraperController {
 
       console.log(`[PuppeteerScraper]: Extração concluída! Tamanho: ${rawText.length}, Tom: "${tone}"`);
       return { rawText, tone };
-    } finally {
-      if (browser) {
-        await browser.close().catch(() => {});
-      }
-    }
+    }, { extraArgs: ['--disable-blink-features=AutomationControlled'] });
   }
 
   private async resolveCifraClubSlug(queryOrSlug: string): Promise<string | null> {
