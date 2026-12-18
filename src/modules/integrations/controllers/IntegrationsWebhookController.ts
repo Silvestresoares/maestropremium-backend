@@ -186,6 +186,7 @@ export class IntegrationsWebhookController {
         e.title AS event_title,
         e.description AS event_description,
         e.date_time AS event_date_time,
+        e.rehearsal_date_time,
         o.evolution_instance,
         u.id AS user_id,
         u.name AS user_name,

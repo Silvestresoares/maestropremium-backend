@@ -31,7 +31,7 @@ async function dispatchSetlistUpdatedAutomation(
 
 async function dispatchTeamAddedAutomation(
   organizationId: string | undefined,
-  event: { id: string; title: string; date_time?: Date | string },
+  event: { id: string; title: string; date_time?: Date | string; rehearsal_date_time?: Date | string | null },
   members: Array<{ user_id: string; assignment: string }>
 ) {
   if (!organizationId || members.length === 0) return;
@@ -47,6 +47,7 @@ async function dispatchTeamAddedAutomation(
           event_id: event.id,
           event_title: event.title,
           event_date_time: event.date_time || null,
+          rehearsal_date_time: event.rehearsal_date_time || null,
           user_id: member.user_id,
           user_name: user?.name || null,
           user_phone: user?.phone || null,
@@ -60,7 +61,7 @@ async function dispatchTeamAddedAutomation(
 export class EventsController {
   async create(req: Request, res: Response) {
     try {
-      const { title, description, date_time } = req.body;
+      const { title, description, date_time, rehearsal_date_time } = req.body;
 
       if (!title || !date_time) {
         return res.status(400).json({ error: 'Título e Data/Hora são obrigatórios.' });
@@ -68,7 +69,7 @@ export class EventsController {
 
       const currentUser = req.user!;
       const eventsRepository = new EventsRepository();
-      const event = await eventsRepository.create({ title, description, date_time, organization_id: currentUser?.organization_id });
+      const event = await eventsRepository.create({ title, description, date_time, rehearsal_date_time: rehearsal_date_time || null, organization_id: currentUser?.organization_id });
 
       // Dispara notificação push
       if (currentUser?.organization_id) {
@@ -158,7 +159,7 @@ export class EventsController {
   async update(req: Request, res: Response) {
     try {
       const { id } = req.params;
-      const { title, description, date_time } = req.body;
+      const { title, description, date_time, rehearsal_date_time } = req.body;
 
       // 1. Validação dos campos
       if (!title || !date_time) {
@@ -175,7 +176,7 @@ export class EventsController {
       }
 
       // 3. Executa a atualização
-      const updatedEvent = await eventsRepository.update(id, { title, description, date_time, organization_id: currentUser?.organization_id });
+      const updatedEvent = await eventsRepository.update(id, { title, description, date_time, rehearsal_date_time: rehearsal_date_time || null, organization_id: currentUser?.organization_id });
 
       if (currentUser?.organization_id) {
         const notificationService = new NotificationService();

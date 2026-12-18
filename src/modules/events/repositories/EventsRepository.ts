@@ -5,6 +5,7 @@ interface ICreateEventDTO {
   title: string;
   description: string;
   date_time: Date;
+  rehearsal_date_time?: Date | string | null;
   organization_id?: string;
 }
 
@@ -29,14 +30,14 @@ function decryptTeamMembers(rows: any[]) {
 
 export class EventsRepository {
   // Método para criar um evento
-  async create({ title, description, date_time, organization_id }: ICreateEventDTO) {
+  async create({ title, description, date_time, rehearsal_date_time, organization_id }: ICreateEventDTO) {
     if (!organization_id) throw new Error('organization_id is required');
     const query = `
-      INSERT INTO events (title, description, date_time, organization_id)
-      VALUES ($1, $2, $3, $4)
+      INSERT INTO events (title, description, date_time, rehearsal_date_time, organization_id)
+      VALUES ($1, $2, $3, $4, $5)
       RETURNING *;
     `;
-    const values = [title, description, date_time, organization_id];
+    const values = [title, description, date_time, rehearsal_date_time || null, organization_id];
     
     const { rows } = await pool.query(query, values);
     return rows[0];
@@ -184,15 +185,15 @@ export class EventsRepository {
     await pool.query(query, [id, organization_id]);
   }
   // Método para atualizar um evento existente
-  async update(id: string, { title, description, date_time, organization_id }: ICreateEventDTO) {
+  async update(id: string, { title, description, date_time, rehearsal_date_time, organization_id }: ICreateEventDTO) {
     if (!organization_id) throw new Error('organization_id is required');
     const query = `
       UPDATE events 
-      SET title = $1, description = $2, date_time = $3 
-      WHERE id = $4 AND organization_id = $5
+      SET title = $1, description = $2, date_time = $3, rehearsal_date_time = $4
+      WHERE id = $5 AND organization_id = $6
       RETURNING *;
     `;
-    const values = [title, description, date_time, id, organization_id];
+    const values = [title, description, date_time, rehearsal_date_time || null, id, organization_id];
     
     const { rows } = await pool.query(query, values);
     return rows[0]; // Retorna o evento já atualizado
