@@ -15,6 +15,9 @@ usersRoutes.post('/register', authLimiter, usersController.register.bind(usersCo
 // Rota de recuperação de senha PÚBLICA POST /users/password/forgot
 usersRoutes.post('/password/forgot', authLimiter, usersController.forgotPassword.bind(usersController));
 
+// Rota de envio de OTP (2ª verificação) PÚBLICA POST /users/password/reset/send-otp
+usersRoutes.post('/password/reset/send-otp', authLimiter, usersController.sendResetOtp.bind(usersController));
+
 // Rota de reset de senha PÚBLICA POST /users/password/reset
 usersRoutes.post('/password/reset', authLimiter, usersController.resetPassword.bind(usersController));
 

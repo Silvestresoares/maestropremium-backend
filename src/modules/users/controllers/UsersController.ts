@@ -8,6 +8,7 @@ import { DeleteUserService } from '../services/DeleteUserService';
 import { createUserSchema } from '../schemas/createUser.schema';
 import { ForgotPasswordService } from '../services/ForgotPasswordService';
 import { ResetPasswordService } from '../services/ResetPasswordService';
+import { SendResetOtpService } from '../services/SendResetOtpService';
 import { UpdateUserPasswordService } from '../services/UpdateUserPasswordService';
 import { ResendInviteService } from '../services/ResendInviteService';
 
@@ -43,11 +44,20 @@ export class UsersController {
     return response.status(204).send();
   }
 
+  async sendResetOtp(request: Request, response: Response): Promise<Response> {
+    const { token, channel } = request.body;
+
+    const sendResetOtpService = new SendResetOtpService();
+    const result = await sendResetOtpService.execute(token, channel);
+
+    return response.status(200).json(result);
+  }
+
   async resetPassword(request: Request, response: Response): Promise<Response> {
-    const { token, newPassword } = request.body;
+    const { token, newPassword, otpCode } = request.body;
 
     const resetPasswordService = new ResetPasswordService();
-    await resetPasswordService.execute(token, newPassword);
+    await resetPasswordService.execute(token, newPassword, otpCode);
 
     return response.status(204).send();
   }
@@ -75,9 +85,9 @@ export class UsersController {
     const currentUser = request.user;
     
     const resendInviteService = new ResendInviteService();
-    await resendInviteService.execute(id, currentUser?.organization_id);
+    const result = await resendInviteService.execute(id, currentUser?.organization_id);
 
-    return response.status(204).send();
+    return response.status(200).json(result);
   }
 
   async update(request: Request, response: Response): Promise<Response> {
@@ -191,6 +201,8 @@ export class UsersController {
   // LGPD ADMIN: Exportação de dados por e-mail
   async exportDataByEmail(request: Request, response: Response): Promise<Response> {
     const { email } = request.params;
+    const requesterOrgId = request.user?.organization_id;
+    const isSuperAdmin = Boolean(request.user?.is_super_admin);
     
     const { UsersRepository } = await import('../repositories/UsersRepository');
     const usersRepository = new UsersRepository();
@@ -198,6 +210,17 @@ export class UsersController {
 
     if (!user) {
       return response.status(404).json({ error: 'Usuário não encontrado.' });
+    }
+
+    if (!isSuperAdmin) {
+      const { pool } = await import('../../../config/database');
+      const membership = await pool.query(
+        'SELECT 1 FROM organization_users WHERE user_id = $1 AND organization_id = $2 LIMIT 1',
+        [user.id, requesterOrgId]
+      );
+      if (membership.rows.length === 0) {
+        return response.status(404).json({ error: 'Usuário não encontrado nesta organização.' });
+      }
     }
 
     // Exemplo de exportação
@@ -218,6 +241,8 @@ export class UsersController {
   // LGPD ADMIN: Anonimização de dados por e-mail (Direito ao esquecimento)
   async anonymizeDataByEmail(request: Request, response: Response): Promise<Response> {
     const { email } = request.params;
+    const requesterOrgId = request.user?.organization_id;
+    const isSuperAdmin = Boolean(request.user?.is_super_admin);
 
     const { UsersRepository } = await import('../repositories/UsersRepository');
     const usersRepository = new UsersRepository();
@@ -228,6 +253,15 @@ export class UsersController {
     }
 
     const { pool } = await import('../../../config/database');
+    if (!isSuperAdmin) {
+      const membership = await pool.query(
+        'SELECT 1 FROM organization_users WHERE user_id = $1 AND organization_id = $2 LIMIT 1',
+        [user.id, requesterOrgId]
+      );
+      if (membership.rows.length === 0) {
+        return response.status(404).json({ error: 'Usuário não encontrado nesta organização.' });
+      }
+    }
     const client = await pool.connect();
 
     try {
