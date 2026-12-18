@@ -35,7 +35,10 @@ eventsRoutes.delete('/:id/attachments/:attachmentId', isAdmin, eventsController.
 
 // Ordem do culto (Service Flow)
 eventsRoutes.get('/:id/flow', isAuthenticated, eventsController.listServiceFlow);
+eventsRoutes.put('/:id/flow/reorder', isAdmin, eventsController.reorderServiceFlow);
+eventsRoutes.post('/:id/flow/copy', isAdmin, eventsController.copyServiceFlow);
 eventsRoutes.post('/:id/flow', isAdmin, eventsController.addServiceFlowItem);
+eventsRoutes.put('/:id/flow/:itemId', isAdmin, eventsController.updateServiceFlowItem);
 eventsRoutes.delete('/:id/flow/:itemId', isAdmin, eventsController.removeServiceFlowItem);
 
 export { eventsRoutes };

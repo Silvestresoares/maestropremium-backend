@@ -714,6 +714,140 @@ export class EventsController {
     }
   }
 
+  async updateServiceFlowItem(req: Request, res: Response) {
+    try {
+      const { id, itemId } = req.params;
+      const { title, duration_minutes, notes } = req.body;
+      const currentUser = req.user!;
+
+      if (!title || typeof title !== 'string' || !title.trim()) {
+        return res.status(400).json({ error: 'Título do momento é obrigatório.' });
+      }
+
+      const eventsRepository = new EventsRepository();
+      const event = await eventsRepository.findById(id, currentUser.organization_id);
+      if (!event) {
+        return res.status(404).json({ error: 'Evento não encontrado.' });
+      }
+
+      const { pool } = await import('../../../config/database');
+      const duration = Math.max(1, Math.min(240, Number(duration_minutes) || 5));
+      const cleanNotes = typeof notes === 'string' && notes.trim() ? notes.trim() : null;
+      const { rows } = await pool.query(
+        `UPDATE event_service_items
+         SET title = $1, duration_minutes = $2, notes = $3
+         WHERE id = $4 AND event_id = $5
+         RETURNING *;`,
+        [title.trim(), duration, cleanNotes, itemId, id]
+      );
+      if (rows.length === 0) {
+        return res.status(404).json({ error: 'Item da ordem do culto não encontrado.' });
+      }
+      return res.json(rows[0]);
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ error: 'Erro ao atualizar item da ordem do culto.' });
+    }
+  }
+
+  async reorderServiceFlow(req: Request, res: Response) {
+    try {
+      const { id } = req.params;
+      const { itemIds } = req.body;
+      const currentUser = req.user!;
+
+      if (!Array.isArray(itemIds) || itemIds.length === 0) {
+        return res.status(400).json({ error: 'Lista de itens inválida.' });
+      }
+
+      const eventsRepository = new EventsRepository();
+      const event = await eventsRepository.findById(id, currentUser.organization_id);
+      if (!event) {
+        return res.status(404).json({ error: 'Evento não encontrado.' });
+      }
+
+      const { pool } = await import('../../../config/database');
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        for (let i = 0; i < itemIds.length; i++) {
+          await client.query(
+            'UPDATE event_service_items SET position = $1 WHERE id = $2 AND event_id = $3;',
+            [i + 1, itemIds[i], id]
+          );
+        }
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+      return res.json({ message: 'Ordem do culto reordenada.' });
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ error: 'Erro ao reordenar ordem do culto.' });
+    }
+  }
+
+  async copyServiceFlow(req: Request, res: Response) {
+    try {
+      const { id } = req.params;
+      const { sourceEventId } = req.body;
+      const currentUser = req.user!;
+
+      if (!sourceEventId || sourceEventId === id) {
+        return res.status(400).json({ error: 'Selecione um evento de origem válido.' });
+      }
+
+      const eventsRepository = new EventsRepository();
+      const [targetEvent, sourceEvent] = await Promise.all([
+        eventsRepository.findById(id, currentUser.organization_id),
+        eventsRepository.findById(sourceEventId, currentUser.organization_id),
+      ]);
+      if (!targetEvent || !sourceEvent) {
+        return res.status(404).json({ error: 'Evento não encontrado ou sem permissão.' });
+      }
+
+      const { pool } = await import('../../../config/database');
+      const { rows: sourceItems } = await pool.query(
+        'SELECT title, duration_minutes, notes FROM event_service_items WHERE event_id = $1 ORDER BY position ASC, created_at ASC;',
+        [sourceEventId]
+      );
+      if (sourceItems.length === 0) {
+        return res.status(400).json({ error: 'O evento de origem não possui momentos cadastrados.' });
+      }
+
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const maxPosRes = await client.query(
+          'SELECT COALESCE(MAX(position), 0)::int AS max_pos FROM event_service_items WHERE event_id = $1;',
+          [id]
+        );
+        let nextPos = Number(maxPosRes.rows[0]?.max_pos || 0) + 1;
+        for (const item of sourceItems) {
+          await client.query(
+            `INSERT INTO event_service_items (event_id, title, duration_minutes, notes, position)
+             VALUES ($1, $2, $3, $4, $5);`,
+            [id, item.title, item.duration_minutes, item.notes || null, nextPos++]
+          );
+        }
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+
+      return res.status(201).json({ copied: sourceItems.length });
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ error: 'Erro ao copiar ordem do culto.' });
+    }
+  }
+
   async removeServiceFlowItem(req: Request, res: Response) {
     try {
       const { id, itemId } = req.params;
