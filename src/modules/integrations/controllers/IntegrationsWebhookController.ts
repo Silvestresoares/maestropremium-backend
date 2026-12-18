@@ -4,16 +4,22 @@ import { pool } from '../../../config/database';
 import { CryptoService } from '../../../shared/utils/CryptoService';
 import { SchedulesRepository } from '../../schedules/repositories/SchedulesRepository';
 import { SongsRepository } from '../../songs/repositories/SongsRepository';
+import { UsersRepository } from '../../users/repositories/UsersRepository';
 import { PuppeteerGenerator } from '../../../shared/utils/PuppeteerGenerator';
 import { evolutionService } from '../services/EvolutionService';
 import { automationDispatcher } from '../services/AutomationDispatcher';
 
-const scheduleResponseSchema = z.object({
-  action: z.literal('schedule_response'),
-  schedule_id: z.string().uuid('schedule_id inválido'),
-  status: z.enum(['confirmado', 'recusado']),
-  justification: z.string().max(500).optional(),
-});
+const scheduleResponseSchema = z
+  .object({
+    action: z.literal('schedule_response'),
+    schedule_id: z.string().uuid('schedule_id inválido').optional(),
+    phone: z.string().min(8, 'Telefone inválido').optional(),
+    status: z.enum(['confirmado', 'recusado']),
+    justification: z.string().max(500).optional(),
+  })
+  .refine((data) => Boolean(data.schedule_id || data.phone), {
+    message: 'Informe schedule_id ou phone.',
+  });
 
 const sendSongPdfSchema = z.object({
   song_id: z.string().uuid('song_id inválido'),
@@ -78,15 +84,43 @@ export class IntegrationsWebhookController {
       });
     }
 
-    const { schedule_id, status, justification } = parsed.data;
+    const { schedule_id, phone, status, justification } = parsed.data;
     const schedulesRepository = new SchedulesRepository();
-    const updated = await schedulesRepository.updateStatus(schedule_id, status, justification);
+
+    let targetScheduleId = schedule_id;
+    let eventTitle: string | null = null;
+    let userName: string | null = null;
+
+    if (!targetScheduleId && phone) {
+      const cleanPhone = phone.replace(/@.*/, '').replace(/\D/g, '');
+      const usersRepository = new UsersRepository();
+      const user = await usersRepository.findByPhoneHash(cleanPhone);
+
+      if (!user) {
+        return response.status(404).json({ error: 'Músico não encontrado para este telefone.' });
+      }
+      userName = user.name;
+
+      const pending = await schedulesRepository.findLatestPendingByUser(String(user.id));
+      if (!pending) {
+        return response.status(404).json({ error: 'Nenhuma escala pendente encontrada para este músico.' });
+      }
+      targetScheduleId = pending.id;
+      eventTitle = pending.event_title || null;
+    }
+
+    const updated = await schedulesRepository.updateStatus(targetScheduleId!, status, justification);
 
     if (!updated) {
       return response.status(404).json({ error: 'Escala não encontrada.' });
     }
 
-    return response.status(200).json({ ok: true, schedule: updated });
+    return response.status(200).json({
+      ok: true,
+      schedule: updated,
+      user_name: userName,
+      event_title: eventTitle,
+    });
   }
 
   async getUpcomingSchedules(request: Request, response: Response): Promise<Response> {

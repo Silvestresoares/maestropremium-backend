@@ -70,6 +70,21 @@ export class SchedulesRepository {
     return result.rows[0] || null;
   }
 
+  async findLatestPendingByUser(userId: string) {
+    const query = `
+      SELECT s.id, s.event_id, e.title AS event_title, e.date_time AS event_date_time
+      FROM schedules s
+      INNER JOIN events e ON e.id = s.event_id
+      WHERE s.user_id = $1
+        AND s.status = 'pendente'
+        AND e.date_time >= NOW()
+      ORDER BY e.date_time ASC
+      LIMIT 1;
+    `;
+    const result = await pool.query(query, [userId]);
+    return result.rows[0] || null;
+  }
+
   async findNotificationContext(scheduleId: string) {
     const query = `
       SELECT

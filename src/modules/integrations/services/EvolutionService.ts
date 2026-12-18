@@ -56,6 +56,43 @@ export class EvolutionService {
     }
   }
 
+  private resolveInboundWebhookUrl(): string | null {
+    if (process.env.N8N_INBOUND_WEBHOOK_URL) {
+      return process.env.N8N_INBOUND_WEBHOOK_URL;
+    }
+    if (process.env.N8N_WEBHOOK_URL) {
+      return process.env.N8N_WEBHOOK_URL.replace(/\/webhook\/[^/]+$/, '/webhook/evolution-inbound');
+    }
+    return null;
+  }
+
+  async setWebhook(instance: string, webhookUrl: string, override?: EvolutionConfig) {
+    const { baseUrl, apiKey } = this.getConfig(override);
+    if (!baseUrl || !apiKey || !instance || !webhookUrl) return;
+
+    try {
+      await axios.post(
+        `${baseUrl}/webhook/set/${encodeURIComponent(instance)}`,
+        {
+          webhook: {
+            enabled: true,
+            url: webhookUrl,
+            webhookByEvents: false,
+            webhookBase64: false,
+            events: ['MESSAGES_UPSERT'],
+          },
+        },
+        {
+          headers: { apikey: apiKey, 'Content-Type': 'application/json' },
+          timeout: 8000,
+        }
+      );
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Unknown error';
+      console.warn(`[EvolutionService] Não foi possível configurar webhook para ${instance}:`, msg);
+    }
+  }
+
   async connectInstance(override?: EvolutionConfig) {
     const { baseUrl, apiKey, instance } = this.getConfig(override);
     if (!baseUrl || !apiKey || !instance) {
@@ -63,12 +100,16 @@ export class EvolutionService {
     }
 
     const headers = { apikey: apiKey, 'Content-Type': 'application/json' };
+    const inboundUrl = this.resolveInboundWebhookUrl();
 
     try {
       const connectRes = await axios.get(
         `${baseUrl}/instance/connect/${encodeURIComponent(instance)}`,
         { headers: { apikey: apiKey }, timeout: 10000 }
       );
+      if (inboundUrl) {
+        await this.setWebhook(instance, inboundUrl, override);
+      }
       return {
         configured: true,
         instance,
@@ -88,6 +129,9 @@ export class EvolutionService {
           },
           { headers, timeout: 15000 }
         );
+        if (inboundUrl) {
+          await this.setWebhook(instance, inboundUrl, override);
+        }
         return {
           configured: true,
           instance,

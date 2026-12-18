@@ -18,7 +18,9 @@ jest.mock('../../../config/database', () => ({
 }));
 
 const mockUpdateStatus = jest.fn();
+const mockFindLatestPendingByUser = jest.fn();
 const mockFindUpcoming = jest.fn();
+const mockFindByPhoneHash = jest.fn();
 const mockFindSongById = jest.fn();
 const mockGeneratePdf = jest.fn();
 const mockSendMediaBase64 = jest.fn();
@@ -26,7 +28,14 @@ const mockSendMediaBase64 = jest.fn();
 jest.mock('../../schedules/repositories/SchedulesRepository', () => ({
   SchedulesRepository: jest.fn().mockImplementation(() => ({
     updateStatus: mockUpdateStatus,
+    findLatestPendingByUser: mockFindLatestPendingByUser,
     findUpcoming: mockFindUpcoming,
+  })),
+}));
+
+jest.mock('../../users/repositories/UsersRepository', () => ({
+  UsersRepository: jest.fn().mockImplementation(() => ({
+    findByPhoneHash: mockFindByPhoneHash,
   })),
 }));
 
@@ -122,6 +131,28 @@ describe('IntegrationsWebhookController', () => {
     expect(mockJson).toHaveBeenCalledWith(
       expect.objectContaining({ ok: true, schedule: expect.objectContaining({ id: 'sch-1', status: 'confirmado' }) })
     );
+  });
+
+  it('deve localizar escala pendente por telefone e confirmar quando schedule_id não for enviado', async () => {
+    mockFindByPhoneHash.mockResolvedValue({ id: 'usr-1', name: 'Carlos', phone: '5527999998888' });
+    mockFindLatestPendingByUser.mockResolvedValue({ id: 'sch-pending', event_title: 'Culto Domingo' });
+    mockUpdateStatus.mockResolvedValue({ id: 'sch-pending', status: 'confirmado', justification: null });
+
+    const req = {
+      headers: { 'x-maestro-secret': 'secret-123' },
+      body: {
+        action: 'schedule_response',
+        phone: '5527999998888@s.whatsapp.net',
+        status: 'confirmado',
+      },
+    } as unknown as Request;
+
+    await controller.handleN8nWebhook(req, mockResponse as Response);
+
+    expect(mockFindByPhoneHash).toHaveBeenCalledWith('5527999998888');
+    expect(mockFindLatestPendingByUser).toHaveBeenCalledWith('usr-1');
+    expect(mockUpdateStatus).toHaveBeenCalledWith('sch-pending', 'confirmado', undefined);
+    expect(mockStatus).toHaveBeenCalledWith(200);
   });
 
   it('deve retornar 401 em getUpcomingSchedules quando x-maestro-secret for inválido', async () => {

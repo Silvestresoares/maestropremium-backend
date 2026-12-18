@@ -11,7 +11,35 @@
       "name": "Webhook Evolution API",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [240, 300]
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "not-from-me",
+              "leftValue": "={{$json.body.data?.key?.fromMe}}",
+              "rightValue": false,
+              "operator": { "type": "boolean", "operation": "false" }
+            },
+            {
+              "id": "is-valid-reply",
+              "leftValue": "={{($json.body.data?.message?.conversation || $json.body.data?.message?.extendedTextMessage?.text || '').trim()}}",
+              "rightValue": "^[12]$",
+              "operator": { "type": "string", "operation": "regex" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-valid-reply",
+      "name": "Resposta 1 ou 2?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [440, 300]
     },
     {
       "parameters": {
@@ -25,18 +53,47 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"action\": \"schedule_response\",\n  \"schedule_id\": \"{{$json.body.schedule_id}}\",\n  \"status\": \"{{$json.body.text === '1' ? 'confirmado' : 'recusado'}}\"\n}"
+        "jsonBody": "={\n  \"action\": \"schedule_response\",\n  \"phone\": \"{{($json.body.data?.key?.remoteJid || '').replace(/@.*/, '')}}\",\n  \"status\": \"{{($json.body.data?.message?.conversation || $json.body.data?.message?.extendedTextMessage?.text || '').trim() === '1' ? 'confirmado' : 'recusado'}}\"\n}"
       },
       "id": "maestro-callback",
       "name": "Atualizar Escala no Maestro",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [520, 300]
+      "position": [700, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.EVOLUTION_API_URL}}/message/sendText/{{$('Webhook Evolution API').item.json.body.instance || $env.EVOLUTION_DEFAULT_INSTANCE}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{$env.EVOLUTION_API_KEY}}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"number\": \"{{($('Webhook Evolution API').item.json.body.data?.key?.remoteJid || '').replace(/@.*/, '')}}\",\n  \"text\": \"Recebido, {{$json.user_name || 'músico'}}! Sua escala para *{{$json.event_title || 'o evento'}}* foi marcada como *{{$json.schedule?.status || 'atualizada'}}*.\"\n}"
+      },
+      "id": "evolution-reply",
+      "name": "Confirmar no WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [960, 220]
     }
   ],
   "connections": {
     "Webhook Evolution API": {
-      "main": [[{ "node": "Atualizar Escala no Maestro", "type": "main", "index": 0 }]]
+      "main": [[{ "node": "Resposta 1 ou 2?", "type": "main", "index": 0 }]]
+    },
+    "Resposta 1 ou 2?": {
+      "main": [
+        [{ "node": "Atualizar Escala no Maestro", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Atualizar Escala no Maestro": {
+      "main": [[{ "node": "Confirmar no WhatsApp", "type": "main", "index": 0 }]]
     }
   },
   "settings": { "executionOrder": "v1" }
