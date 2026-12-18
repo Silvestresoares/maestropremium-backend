@@ -5,6 +5,7 @@ import { AppError } from '../../../shared/errors/AppError';
 import { sign } from 'jsonwebtoken';
 import { CryptoService } from '../../../shared/utils/CryptoService';
 import { automationDispatcher } from '../../integrations/services/AutomationDispatcher';
+import { assertPasswordStrength } from '../../../shared/utils/passwordPolicy';
 
 interface RegisterTenantRequest {
   name: string;
@@ -24,6 +25,7 @@ export class RegisterTenantService {
     if (!acceptedTerms || !isAdult) {
       throw new AppError('Você precisa aceitar os Termos e confirmar maioridade.', 400);
     }
+    assertPasswordStrength(password);
 
     const client = await pool.connect();
     let user;
@@ -41,7 +43,7 @@ export class RegisterTenantService {
         userId = existingUser.id;
       } else {
         // Criar novo usuário
-        const passwordHash = await hash(password, 8);
+        const passwordHash = await hash(password, 10);
         const encName = CryptoService.encrypt(name);
         const encEmail = CryptoService.encrypt(email);
         const emailHash = CryptoService.generateBlindIndex(email);

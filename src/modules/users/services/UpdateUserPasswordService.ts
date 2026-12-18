@@ -2,10 +2,11 @@ import bcrypt from 'bcryptjs';
 import { UsersRepository } from '../repositories/UsersRepository';
 import { AppError } from '../../../shared/errors/AppError';
 import { z } from 'zod';
+import { strongPasswordSchema } from '../../../shared/utils/passwordPolicy';
 
 const updatePasswordSchema = z.object({
   oldPassword: z.string().min(1, 'Senha atual é obrigatória'),
-  newPassword: z.string().min(6, 'A nova senha deve ter no mínimo 6 caracteres')
+  newPassword: strongPasswordSchema
 });
 
 export class UpdateUserPasswordService {
@@ -23,6 +24,10 @@ export class UpdateUserPasswordService {
     const passwordMatch = await bcrypt.compare(validatedData.oldPassword, user.password_hash);
     if (!passwordMatch) {
       throw new AppError('A senha atual está incorreta', 401);
+    }
+
+    if (validatedData.oldPassword === validatedData.newPassword) {
+      throw new AppError('A nova senha deve ser diferente da senha atual.', 400);
     }
 
     // Hash da nova senha

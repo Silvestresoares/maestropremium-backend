@@ -4,6 +4,7 @@ import { pool } from '../../../config/database';
 import { AppError } from '../../../shared/errors/AppError';
 import { hashResetToken } from './InviteLinkHelper';
 import { ensureOtpTableExists } from './SendResetOtpService';
+import { assertPasswordStrength } from '../../../shared/utils/passwordPolicy';
 
 const MAX_OTP_ATTEMPTS = 5;
 
@@ -13,9 +14,10 @@ export class ResetPasswordService {
       throw new AppError('Token inválido ou expirado.', 400);
     }
 
-    if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 6) {
-      throw new AppError('A nova senha deve ter pelo menos 6 caracteres.', 400);
+    if (!newPassword || typeof newPassword !== 'string') {
+      throw new AppError('A nova senha é obrigatória.', 400);
     }
+    assertPasswordStrength(newPassword);
 
     const cleanOtp = typeof otpCode === 'string' ? otpCode.trim() : '';
     if (!/^\d{6}$/.test(cleanOtp)) {

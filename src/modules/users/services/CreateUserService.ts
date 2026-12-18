@@ -24,8 +24,8 @@ export class CreateUserService {
     // Se não forneceu senha (convite), geramos uma aleatória só para cumprir o NOT NULL do banco
     const effectivePassword = password || crypto.randomBytes(32).toString('hex');
 
-    // 1. Gerar o hash da senha (o número 8 é o fator de custo, balanceando segurança e velocidade)
-    const passwordHash = await hash(effectivePassword, 8);
+    // 1. Gerar o hash da senha (fator 10 padrão comercial)
+    const passwordHash = await hash(effectivePassword, 10);
 
     // 2. Salvar o usuário usando o hash no lugar da senha original
     const user = await this.usersRepository.create({ 
