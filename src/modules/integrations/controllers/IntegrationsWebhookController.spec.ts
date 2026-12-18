@@ -17,6 +17,16 @@ jest.mock('../../../config/database', () => ({
   },
 }));
 
+const mockFindLatestPendingTeamByUser = jest.fn();
+const mockUpdateTeamStatus = jest.fn();
+
+jest.mock('../../events/repositories/EventTeamRepository', () => ({
+  EventTeamRepository: jest.fn().mockImplementation(() => ({
+    findLatestPendingByUser: mockFindLatestPendingTeamByUser,
+    updateStatus: mockUpdateTeamStatus,
+  })),
+}));
+
 const mockUpdateStatus = jest.fn();
 const mockFindLatestPendingByUser = jest.fn();
 const mockFindUpcoming = jest.fn();
@@ -153,6 +163,38 @@ describe('IntegrationsWebhookController', () => {
     expect(mockFindLatestPendingByUser).toHaveBeenCalledWith('usr-1');
     expect(mockUpdateStatus).toHaveBeenCalledWith('sch-pending', 'confirmado', undefined);
     expect(mockStatus).toHaveBeenCalledWith(200);
+  });
+
+  it('deve confirmar escala em event_team por telefone quando não houver em schedules', async () => {
+    mockFindByPhoneHash.mockResolvedValue({ id: 'usr-1', name: 'Carlos', phone: '5527999998888' });
+    mockFindLatestPendingByUser.mockResolvedValue(null);
+    mockFindLatestPendingTeamByUser.mockResolvedValue({
+      event_id: 'evt-1',
+      user_id: 'usr-1',
+      event_title: 'Culto Especial',
+    });
+    mockUpdateTeamStatus.mockResolvedValue({
+      event_id: 'evt-1',
+      user_id: 'usr-1',
+      status: 'confirmado',
+    });
+
+    const req = {
+      headers: { 'x-maestro-secret': 'secret-123' },
+      body: {
+        action: 'schedule_response',
+        phone: '5527999998888@s.whatsapp.net',
+        status: 'confirmado',
+      },
+    } as unknown as Request;
+
+    await controller.handleN8nWebhook(req, mockResponse as Response);
+
+    expect(mockUpdateTeamStatus).toHaveBeenCalledWith('evt-1', 'usr-1', 'confirmado', undefined);
+    expect(mockStatus).toHaveBeenCalledWith(200);
+    expect(mockJson).toHaveBeenCalledWith(
+      expect.objectContaining({ ok: true, event_title: 'Culto Especial', user_name: 'Carlos' })
+    );
   });
 
   it('deve retornar 401 em getUpcomingSchedules quando x-maestro-secret for inválido', async () => {

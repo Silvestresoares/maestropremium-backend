@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { pool } from '../../../config/database';
 import { CryptoService } from '../../../shared/utils/CryptoService';
 import { SchedulesRepository } from '../../schedules/repositories/SchedulesRepository';
+import { EventTeamRepository } from '../../events/repositories/EventTeamRepository';
 import { SongsRepository } from '../../songs/repositories/SongsRepository';
 import { UsersRepository } from '../../users/repositories/UsersRepository';
 import { PuppeteerGenerator } from '../../../shared/utils/PuppeteerGenerator';
@@ -102,11 +103,30 @@ export class IntegrationsWebhookController {
       userName = user.name;
 
       const pending = await schedulesRepository.findLatestPendingByUser(String(user.id));
-      if (!pending) {
-        return response.status(404).json({ error: 'Nenhuma escala pendente encontrada para este músico.' });
+      if (pending) {
+        targetScheduleId = pending.id;
+        eventTitle = pending.event_title || null;
+      } else {
+        const eventTeamRepository = new EventTeamRepository();
+        const pendingTeam = await eventTeamRepository.findLatestPendingByUser(String(user.id));
+        if (!pendingTeam) {
+          return response.status(404).json({ error: 'Nenhuma escala pendente encontrada para este músico.' });
+        }
+
+        const updatedTeam = await eventTeamRepository.updateStatus(
+          pendingTeam.event_id,
+          String(user.id),
+          status,
+          justification
+        );
+
+        return response.status(200).json({
+          ok: true,
+          schedule: updatedTeam,
+          user_name: userName,
+          event_title: pendingTeam.event_title || null,
+        });
       }
-      targetScheduleId = pending.id;
-      eventTitle = pending.event_title || null;
     }
 
     const updated = await schedulesRepository.updateStatus(targetScheduleId!, status, justification);

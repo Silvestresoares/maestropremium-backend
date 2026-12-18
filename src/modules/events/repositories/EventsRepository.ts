@@ -72,7 +72,8 @@ export class EventsRepository {
               json_build_object(
                 'user_id', u.id,
                 'name', u.name,
-                'assignment', et.assignment
+                'assignment', et.assignment,
+                'status', COALESCE(et.status, 'pendente')
               )
             )
             FROM event_team et
@@ -136,7 +137,8 @@ export class EventsRepository {
               json_build_object(
                 'user_id', u.id,
                 'name', u.name,
-                'assignment', et.assignment
+                'assignment', et.assignment,
+                'status', COALESCE(et.status, 'pendente')
               )
             )
             FROM event_team et
