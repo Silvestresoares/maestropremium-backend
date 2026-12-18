@@ -122,7 +122,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"number\": \"{{$json.body.data.user_phone}}\",\n  \"text\": \"Olá, {{$json.body.data.user_name}}! Você foi escalado para *{{$json.body.data.event_title}}* na função *{{$json.body.data.skill_name || $json.body.data.assignment}}*.\\n\\nResponda *1* para confirmar ou *2* para recusar.\"\n}"
+        "jsonBody": "={\n  \"number\": \"{{$json.body.data.user_phone}}\",\n  \"text\": \"Olá, {{$json.body.data.user_name}}! Tudo bem? 😊\\n\\nVocê foi escalado(a) para servir em *{{$json.body.data.event_title}}* na função *{{$json.body.data.skill_name || $json.body.data.assignment}}*.\\n\\nVocê consegue estar com a gente? É só responder *Sim* para confirmar ou *Não posso* caso precise de substituição.\"\n}"
       },
       "id": "evolution-send-schedule",
       "name": "Evolution - Enviar Escala",
@@ -142,7 +142,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"number\": \"{{$json.body.data.user_phone}}\",\n  \"text\": \"Olá, {{$json.body.data.user_name}}! Acesse seu link do Tom & Ordem: {{$json.body.data.invite_link || $json.body.data.reset_link}}\"\n}"
+        "jsonBody": "={\n  \"number\": \"{{$json.body.data.user_phone}}\",\n  \"text\": \"Olá, {{$json.body.data.user_name}}! Que alegria ter você com a gente no *Tom & Ordem*! 🎶\\n\\nPara acessar suas escalas e cifras, é só clicar no link abaixo:\\n{{$json.body.data.invite_link || $json.body.data.reset_link}}\"\n}"
       },
       "id": "evolution-send-auth",
       "name": "Evolution - Convite ou Senha",

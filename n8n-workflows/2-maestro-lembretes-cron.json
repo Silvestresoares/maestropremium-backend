@@ -67,7 +67,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"number\": \"{{$json.user_phone}}\",\n  \"text\": \"Lembrete, {{$json.user_name}}! Você está escalado(a) para *{{$json.event_title}}* ({{$json.skill_name || 'Equipe'}}) nas próximas 24h.\"\n}"
+        "jsonBody": "={\n  \"number\": \"{{$json.user_phone}}\",\n  \"text\": \"Oi, {{$json.user_name}}! Passando só para lembrar do nosso encontro em *{{$json.event_title}}* ({{$json.skill_name || 'Equipe'}}) nas próximas 24h. 🙏\\n\\nSe estiver tudo certo, nos vemos lá! Se tiver algum imprevisto, responda *Não posso* para avisar o líder.\"\n}"
       },
       "id": "send-reminder",
       "name": "Enviar Lembrete WhatsApp",

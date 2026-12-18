@@ -16,7 +16,7 @@
     {
       "parameters": {
         "conditions": {
-          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "strict" },
           "conditions": [
             {
               "id": "not-from-me",
@@ -26,8 +26,8 @@
             },
             {
               "id": "is-valid-reply",
-              "leftValue": "={{($json.body.data?.message?.conversation || $json.body.data?.message?.extendedTextMessage?.text || '').trim()}}",
-              "rightValue": "^[12]$",
+              "leftValue": "={{($json.body.data?.message?.conversation || $json.body.data?.message?.extendedTextMessage?.text || '').trim().toLowerCase()}}",
+              "rightValue": "^(sim|confirmo|confirmado|vou|ok|bora|fechado|n[aã]o|n[aã]o posso|recuso|cancelar|imprevisto)$",
               "operator": { "type": "string", "operation": "regex" }
             }
           ],
@@ -36,7 +36,7 @@
         "options": {}
       },
       "id": "if-valid-reply",
-      "name": "Resposta 1 ou 2?",
+      "name": "Resposta Sim ou Não?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [440, 300]
@@ -53,7 +53,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"action\": \"schedule_response\",\n  \"phone\": \"{{($json.body.data?.key?.remoteJid || '').replace(/@.*/, '')}}\",\n  \"status\": \"{{($json.body.data?.message?.conversation || $json.body.data?.message?.extendedTextMessage?.text || '').trim() === '1' ? 'confirmado' : 'recusado'}}\"\n}"
+        "jsonBody": "={\n  \"action\": \"schedule_response\",\n  \"phone\": \"{{($json.body.data?.key?.remoteJid || '').replace(/@.*/, '')}}\",\n  \"status\": \"{{/^(sim|confirmo|confirmado|vou|ok|bora|fechado)$/i.test(($json.body.data?.message?.conversation || $json.body.data?.message?.extendedTextMessage?.text || '').trim()) ? 'confirmado' : 'recusado'}}\"\n}"
       },
       "id": "maestro-callback",
       "name": "Atualizar Escala no Maestro",
@@ -73,7 +73,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"number\": \"{{($('Webhook Evolution API').item.json.body.data?.key?.remoteJid || '').replace(/@.*/, '')}}\",\n  \"text\": \"Recebido, {{$json.user_name || 'músico'}}! Sua escala para *{{$json.event_title || 'o evento'}}* foi marcada como *{{$json.schedule?.status || 'atualizada'}}*.\"\n}"
+        "jsonBody": "={\n  \"number\": \"{{($('Webhook Evolution API').item.json.body.data?.key?.remoteJid || '').replace(/@.*/, '')}}\",\n  \"text\": \"{{$json.schedule?.status === 'confirmado' ? `Que bênção, ${$json.user_name || 'amigo(a)'}! 🙌 Sua presença em *${$json.event_title || 'o culto'}* está confirmada. Nos vemos lá!` : `Sem problemas, ${$json.user_name || 'amigo(a)'}! Já registramos sua ausência em *${$json.event_title || 'o culto'}* para o líder organizar a substituição. Obrigado por avisar! 🙏`}}\"\n}"
       },
       "id": "evolution-reply",
       "name": "Confirmar no WhatsApp",
@@ -84,9 +84,9 @@
   ],
   "connections": {
     "Webhook Evolution API": {
-      "main": [[{ "node": "Resposta 1 ou 2?", "type": "main", "index": 0 }]]
+      "main": [[{ "node": "Resposta Sim ou Não?", "type": "main", "index": 0 }]]
     },
-    "Resposta 1 ou 2?": {
+    "Resposta Sim ou Não?": {
       "main": [
         [{ "node": "Atualizar Escala no Maestro", "type": "main", "index": 0 }],
         []
