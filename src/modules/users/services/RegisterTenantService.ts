@@ -84,8 +84,8 @@ export class RegisterTenantService {
       // Inserir 2 músicas de exemplo no repertório da nova organização
       for (const sample of DEFAULT_SAMPLE_SONGS) {
         await client.query(`
-          INSERT INTO songs (organization_id, title, artist, tone, bpm, time_signature, chord_pro, sections)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
+          INSERT INTO songs (organization_id, title, artist, tone, bpm, time_signature, chord_pro, sections, audio_files)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb)
         `, [
           newOrganizationId,
           sample.title,
@@ -95,6 +95,7 @@ export class RegisterTenantService {
           sample.time_signature,
           sample.chord_pro,
           JSON.stringify(sample.sections || []),
+          JSON.stringify(sample.audio_files || []),
         ]);
       }
 
