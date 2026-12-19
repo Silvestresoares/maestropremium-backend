@@ -234,8 +234,8 @@ export class SongsController {
       }
       const offer = offerRes.rows[0];
       const inserted = await client.query(
-        `INSERT INTO songs (organization_id, title, artist, tone, bpm, time_signature, chord_pro, sections, audio_files, is_system_provided)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, TRUE)
+        `INSERT INTO songs (organization_id, title, artist, tone, bpm, time_signature, file_url, chord_pro, sections, audio_files, is_system_provided)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, TRUE)
          RETURNING id, title, artist, tone, bpm, time_signature, is_system_provided, created_at;`,
         [
           currentUser.organization_id,
@@ -244,6 +244,7 @@ export class SongsController {
           offer.tone || 'C',
           offer.bpm || 70,
           offer.time_signature || '4/4',
+          '',
           offer.chord_pro || null,
           JSON.stringify(offer.sections || []),
           JSON.stringify(offer.audio_files || []),
