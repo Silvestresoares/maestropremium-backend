@@ -207,7 +207,7 @@ export class EventsController {
   async addSong(req: Request, res: Response) {
     try {
       const { id } = req.params;
-      const { song_id } = req.body;
+      const { song_id, tone, capo } = req.body;
 
       if (!song_id) {
         return res.status(400).json({ error: 'O ID da música é obrigatório.' });
@@ -220,8 +220,12 @@ export class EventsController {
         return res.status(404).json({ error: 'Evento não encontrado ou sem permissão.' });
       }
 
+      const normalizedTone = typeof tone === 'string' && tone.trim() ? tone.trim() : null;
+      const parsedCapo = Number(capo);
+      const normalizedCapo = Number.isInteger(parsedCapo) && parsedCapo >= 0 && parsedCapo <= 12 ? parsedCapo : 0;
+
       const eventSongsRepository = new EventSongsRepository();
-      const eventSong = await eventSongsRepository.addSong(id, song_id);
+      const eventSong = await eventSongsRepository.addSong(id, song_id, normalizedTone, normalizedCapo);
       
       if (currentUser?.organization_id) {
         const notificationService = new NotificationService();
@@ -272,6 +276,37 @@ export class EventsController {
     } catch (error) {
       console.error(error);
       return res.status(500).json({ error: 'Erro ao remover música do evento.' });
+    }
+  }
+
+  async updateSong(req: Request, res: Response) {
+    try {
+      const { id, songId } = req.params;
+      const { tone, capo } = req.body;
+
+      const currentUser = req.user!;
+      const eventsRepository = new EventsRepository();
+      const event = await eventsRepository.findById(id, currentUser?.organization_id);
+      if (!event) {
+        return res.status(404).json({ error: 'Evento não encontrado ou sem permissão.' });
+      }
+
+      const normalizedTone = typeof tone === 'string' && tone.trim() ? tone.trim() : null;
+      const parsedCapo = Number(capo ?? 0);
+      if (!Number.isInteger(parsedCapo) || parsedCapo < 0 || parsedCapo > 12) {
+        return res.status(400).json({ error: 'O capotraste deve ser um número inteiro entre 0 e 12.' });
+      }
+
+      const eventSongsRepository = new EventSongsRepository();
+      const updated = await eventSongsRepository.updateSong(id, songId, normalizedTone, parsedCapo);
+      if (!updated) {
+        return res.status(404).json({ error: 'Música não encontrada neste evento.' });
+      }
+
+      return res.json(updated);
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ error: 'Erro ao atualizar música no evento.' });
     }
   }
 

@@ -1,16 +1,27 @@
 import { pool } from '../../../config/database';
 
 export class EventSongsRepository {
-  async addSong(eventId: string, songId: string) {
+  async addSong(eventId: string, songId: string, tone?: string | null, capo?: number) {
     const query = `
-      INSERT INTO event_songs (event_id, song_id, position)
-      SELECT $1, $2, COALESCE(MAX(position), 0) + 1
+      INSERT INTO event_songs (event_id, song_id, tone, capo, position)
+      SELECT $1, $2, $3, $4, COALESCE(MAX(position), 0) + 1
       FROM event_songs
       WHERE event_id = $1
       RETURNING *;
     `;
-    const { rows } = await pool.query(query, [eventId, songId]);
+    const { rows } = await pool.query(query, [eventId, songId, tone || null, Number.isFinite(capo) ? capo : 0]);
     return rows[0];
+  }
+
+  async updateSong(eventId: string, songId: string, tone: string | null, capo: number) {
+    const query = `
+      UPDATE event_songs
+      SET tone = $3, capo = $4
+      WHERE event_id = $1 AND song_id = $2
+      RETURNING *;
+    `;
+    const { rows } = await pool.query(query, [eventId, songId, tone, capo]);
+    return rows[0] || null;
   }
 
   async removeSong(eventId: string, songId: string) {

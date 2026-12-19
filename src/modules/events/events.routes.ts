@@ -22,6 +22,7 @@ eventsRoutes.delete('/:id', isAdmin, eventsController.delete);
 // Rotas de repertório (músicas no evento)
 eventsRoutes.put('/:id/songs/reorder', isAdmin, eventsController.reorderSongs);
 eventsRoutes.post('/:id/songs', isAdmin, eventsController.addSong);
+eventsRoutes.put('/:id/songs/:songId', isAdmin, eventsController.updateSong);
 eventsRoutes.delete('/:id/songs/:songId', isAdmin, eventsController.removeSong);
 
 // Rotas de equipe (usuários no evento)
