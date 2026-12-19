@@ -13,6 +13,7 @@ export class SuperAdminController {
         SELECT 
           COUNT(*) as total_organizations,
           SUM(CASE WHEN subscription_status = 'ACTIVE' THEN 1 ELSE 0 END) as active_subscriptions,
+          SUM(CASE WHEN subscription_status = 'TRIAL' THEN 1 ELSE 0 END) as trial_subscriptions,
           SUM(CASE WHEN subscription_status = 'INACTIVE' THEN 1 ELSE 0 END) as inactive_subscriptions
         FROM organizations;
       `;
@@ -20,6 +21,7 @@ export class SuperAdminController {
       
       const totalOrganizations = parseInt(statsResult.rows[0].total_organizations) || 0;
       const activeSubscriptions = parseInt(statsResult.rows[0].active_subscriptions) || 0;
+      const trialSubscriptions = parseInt(statsResult.rows[0].trial_subscriptions) || 0;
       const inactiveSubscriptions = parseInt(statsResult.rows[0].inactive_subscriptions) || 0;
 
       // MRR is estimated (e.g. 19.90 * active) for simplicity, or we can fetch exact from Asaas.
@@ -30,6 +32,7 @@ export class SuperAdminController {
       return res.json({
         totalOrganizations,
         activeSubscriptions,
+        trialSubscriptions,
         inactiveSubscriptions,
         estimatedMRR
       });
@@ -49,10 +52,14 @@ export class SuperAdminController {
           o.id,
           o.name as organization_name,
           o.subscription_status,
+          o.subscription_expires_at,
           o.created_at,
           u.name as owner_name,
           u.email as owner_email,
-          u.phone as owner_phone
+          u.phone as owner_phone,
+          (SELECT COUNT(*)::int FROM songs s WHERE s.organization_id = o.id) as songs_count,
+          (SELECT COUNT(*)::int FROM events e WHERE e.organization_id = o.id) as events_count,
+          (SELECT COUNT(*)::int FROM organization_users ou2 WHERE ou2.organization_id = o.id) as members_count
         FROM organizations o
         LEFT JOIN organization_users ou ON ou.organization_id = o.id AND ou.role = 'admin'
         LEFT JOIN users u ON u.id = ou.user_id
