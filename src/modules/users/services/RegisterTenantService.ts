@@ -6,6 +6,7 @@ import { sign } from 'jsonwebtoken';
 import { CryptoService } from '../../../shared/utils/CryptoService';
 import { automationDispatcher } from '../../integrations/services/AutomationDispatcher';
 import { assertPasswordStrength } from '../../../shared/utils/passwordPolicy';
+import { DEFAULT_SAMPLE_SONGS } from '../constants/defaultSampleSongs';
 
 interface RegisterTenantRequest {
   name: string;
@@ -79,6 +80,23 @@ export class RegisterTenantService {
         INSERT INTO user_consents (user_id, document_version, ip_address)
         VALUES ($1, 'v1.0', $2)
       `, [userId, ipAddress || '0.0.0.0']);
+
+      // Inserir 2 músicas de exemplo no repertório da nova organização
+      for (const sample of DEFAULT_SAMPLE_SONGS) {
+        await client.query(`
+          INSERT INTO songs (organization_id, title, artist, tone, bpm, time_signature, chord_pro, sections)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
+        `, [
+          newOrganizationId,
+          sample.title,
+          sample.artist,
+          sample.tone,
+          sample.bpm,
+          sample.time_signature,
+          sample.chord_pro,
+          JSON.stringify(sample.sections || []),
+        ]);
+      }
 
       await client.query('COMMIT');
 
