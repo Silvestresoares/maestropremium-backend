@@ -4,9 +4,12 @@ import { sessionsRouter } from '../../modules/users/sessions.routes';
 import { isAdmin } from '../../shared/infra/http/middlewares/isAdmin';
 import { isAuthenticated } from '../../shared/infra/http/middlewares/isAuthenticated';
 import { authLimiter } from '../../shared/infra/http/middlewares/rateLimiter';
+import multer from 'multer';
+import { uploadConfig } from '../../config/upload';
 
 const usersRoutes = Router();
 const usersController = new UsersController();
+const upload = multer(uploadConfig);
 usersRoutes.use('/sessions', sessionsRouter);
 
 // Definição da rota de cadastro PÚBLICA POST /users/register (Cria a Organização)
@@ -38,6 +41,10 @@ usersRoutes.put('/:id', isAdmin, usersController.update.bind(usersController));
 
 // Rota de atualização de cargo PUT /users/:id/role - PROTEGIDA!
 usersRoutes.put('/:id/role', isAdmin, usersController.updateRole.bind(usersController));
+
+// Identidade visual da organização
+usersRoutes.get('/organization/branding', isAuthenticated, usersController.getOrganizationBranding.bind(usersController));
+usersRoutes.put('/organization/branding', isAdmin, upload.single('logo'), usersController.updateOrganizationBranding.bind(usersController));
 
 // Rotas do Titular (LGPD)
 usersRoutes.get('/me/export', isAuthenticated, usersController.exportData.bind(usersController));

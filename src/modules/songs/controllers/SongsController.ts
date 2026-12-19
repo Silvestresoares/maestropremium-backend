@@ -203,4 +203,118 @@ export class SongsController {
     const saved = await repo.upsertMinisterTone(id, targetUserId, preferred_tone.trim());
     return response.status(200).json(saved);
   }
+
+  async listOffers(request: Request, response: Response): Promise<Response> {
+    const currentUser = request.user!;
+    const { pool } = await import('../../../config/database');
+    const { rows } = await pool.query(
+      `SELECT id, title, artist, tone, bpm, time_signature, audio_files, status, created_at
+       FROM song_offers
+       WHERE organization_id = $1 AND status = 'PENDING'
+       ORDER BY created_at DESC;`,
+      [currentUser.organization_id]
+    );
+    return response.json(rows);
+  }
+
+  async acceptOffer(request: Request, response: Response): Promise<Response> {
+    const { offerId } = request.params;
+    const currentUser = request.user!;
+    const { pool } = await import('../../../config/database');
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const offerRes = await client.query(
+        `SELECT * FROM song_offers WHERE id = $1 AND organization_id = $2 AND status = 'PENDING' FOR UPDATE;`,
+        [offerId, currentUser.organization_id]
+      );
+      if (offerRes.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return response.status(404).json({ error: 'Sugestão de música não encontrada ou já respondida.' });
+      }
+      const offer = offerRes.rows[0];
+      const inserted = await client.query(
+        `INSERT INTO songs (organization_id, title, artist, tone, bpm, time_signature, chord_pro, sections, audio_files, is_system_provided)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, TRUE)
+         RETURNING id, title, artist, tone, bpm, time_signature, is_system_provided, created_at;`,
+        [
+          currentUser.organization_id,
+          offer.title,
+          offer.artist || '',
+          offer.tone || 'C',
+          offer.bpm || 70,
+          offer.time_signature || '4/4',
+          offer.chord_pro || null,
+          JSON.stringify(offer.sections || []),
+          JSON.stringify(offer.audio_files || []),
+        ]
+      );
+      await client.query(
+        `UPDATE song_offers SET status = 'ACCEPTED', responded_at = NOW() WHERE id = $1;`,
+        [offerId]
+      );
+      await client.query('COMMIT');
+      return response.status(201).json(inserted.rows[0]);
+    } catch (err) {
+      await client.query('ROLLBACK');
+      console.error('Erro ao aceitar oferta de música:', err);
+      return response.status(500).json({ error: 'Erro ao adicionar música ao repertório.' });
+    } finally {
+      client.release();
+    }
+  }
+
+  async declineOffer(request: Request, response: Response): Promise<Response> {
+    const { offerId } = request.params;
+    const currentUser = request.user!;
+    const { pool } = await import('../../../config/database');
+    const result = await pool.query(
+      `UPDATE song_offers
+       SET status = 'DECLINED', responded_at = NOW()
+       WHERE id = $1 AND organization_id = $2 AND status = 'PENDING'
+       RETURNING id;`,
+      [offerId, currentUser.organization_id]
+    );
+    if (result.rows.length === 0) {
+      return response.status(404).json({ error: 'Sugestão de música não encontrada ou já respondida.' });
+    }
+    return response.status(204).send();
+  }
+
+  async listRequests(request: Request, response: Response): Promise<Response> {
+    const currentUser = request.user!;
+    const { pool } = await import('../../../config/database');
+    const { rows } = await pool.query(
+      `SELECT id, title, artist, reference_link, notes, status, created_at, updated_at
+       FROM song_requests
+       WHERE organization_id = $1
+       ORDER BY created_at DESC
+       LIMIT 30;`,
+      [currentUser.organization_id]
+    );
+    return response.json(rows);
+  }
+
+  async createRequest(request: Request, response: Response): Promise<Response> {
+    const currentUser = request.user!;
+    const { title, artist, reference_link, notes } = request.body;
+    if (!title || typeof title !== 'string' || !title.trim()) {
+      return response.status(400).json({ error: 'O nome da música é obrigatório.' });
+    }
+    const { pool } = await import('../../../config/database');
+    const { rows } = await pool.query(
+      `INSERT INTO song_requests (organization_id, user_id, title, artist, reference_link, notes)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id, title, artist, reference_link, notes, status, created_at;`,
+      [
+        currentUser.organization_id,
+        currentUser.id,
+        title.trim(),
+        typeof artist === 'string' && artist.trim() ? artist.trim() : null,
+        typeof reference_link === 'string' && reference_link.trim() ? reference_link.trim() : null,
+        typeof notes === 'string' && notes.trim() ? notes.trim() : null,
+      ]
+    );
+    return response.status(201).json(rows[0]);
+  }
 }

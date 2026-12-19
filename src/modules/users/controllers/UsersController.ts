@@ -297,4 +297,58 @@ export class UsersController {
 
     return response.status(204).send();
   }
+
+  async getOrganizationBranding(request: Request, response: Response): Promise<Response> {
+    const currentUser = request.user!;
+    const { pool } = await import('../../../config/database');
+    const { rows } = await pool.query(
+      `SELECT id, name, logo_url, COALESCE(show_org_logo_on_charts, TRUE) AS show_org_logo_on_charts
+       FROM organizations
+       WHERE id = $1
+       LIMIT 1;`,
+      [currentUser.organization_id]
+    );
+    if (rows.length === 0) {
+      return response.status(404).json({ error: 'Organização não encontrada.' });
+    }
+    return response.json(rows[0]);
+  }
+
+  async updateOrganizationBranding(request: Request, response: Response): Promise<Response> {
+    const currentUser = request.user!;
+    const { pool } = await import('../../../config/database');
+
+    const rawShow = request.body?.show_org_logo_on_charts;
+    const showLogo = rawShow === undefined ? undefined : rawShow === true || rawShow === 'true';
+    const removeLogo = request.body?.remove_logo === true || request.body?.remove_logo === 'true';
+    const uploadedUrl = request.file?.path || null;
+
+    const currentRes = await pool.query(
+      `SELECT logo_url, COALESCE(show_org_logo_on_charts, TRUE) AS show_org_logo_on_charts
+       FROM organizations
+       WHERE id = $1
+       LIMIT 1;`,
+      [currentUser.organization_id]
+    );
+    if (currentRes.rows.length === 0) {
+      return response.status(404).json({ error: 'Organização não encontrada.' });
+    }
+
+    const nextLogoUrl = removeLogo
+      ? null
+      : uploadedUrl
+        ? uploadedUrl
+        : currentRes.rows[0].logo_url;
+    const nextShowLogo = showLogo !== undefined ? showLogo : currentRes.rows[0].show_org_logo_on_charts;
+
+    const { rows } = await pool.query(
+      `UPDATE organizations
+       SET logo_url = $1, show_org_logo_on_charts = $2
+       WHERE id = $3
+       RETURNING id, name, logo_url, COALESCE(show_org_logo_on_charts, TRUE) AS show_org_logo_on_charts;`,
+      [nextLogoUrl, nextShowLogo, currentUser.organization_id]
+    );
+
+    return response.json(rows[0]);
+  }
 }

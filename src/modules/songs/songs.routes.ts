@@ -26,6 +26,15 @@ const cifraClubScraperController = new CifraClubScraperController();
 songsRoutes.get('/cifraclub/search', isAdmin, pdfLimiter, cifraClubScraperController.search.bind(cifraClubScraperController));
 songsRoutes.get('/cifraclub/scrape', isAdmin, pdfLimiter, cifraClubScraperController.scrape.bind(cifraClubScraperController));
 
+// Sugestões de músicas do catálogo (SuperAdmin -> Admin da igreja)
+songsRoutes.get('/offers', isAdmin, songsController.listOffers.bind(songsController));
+songsRoutes.post('/offers/:offerId/accept', isAdmin, songsController.acceptOffer.bind(songsController));
+songsRoutes.post('/offers/:offerId/decline', isAdmin, songsController.declineOffer.bind(songsController));
+
+// Pedidos de músicas dos usuários
+songsRoutes.get('/requests', isAuthenticated, songsController.listRequests.bind(songsController));
+songsRoutes.post('/requests', isAuthenticated, songsController.createRequest.bind(songsController));
+
 // Todos os usuários autenticados podem ver a lista de músicas
 songsRoutes.get('/', isAuthenticated, songsController.index.bind(songsController));
 

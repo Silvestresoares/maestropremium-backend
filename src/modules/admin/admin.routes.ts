@@ -12,5 +12,9 @@ adminRoutes.use(isAuthenticated, isSuperAdmin);
 adminRoutes.get('/stats', superAdminController.getDashboardStats);
 adminRoutes.get('/organizations', superAdminController.getOrganizations);
 adminRoutes.patch('/organizations/:id/status', superAdminController.toggleSubscriptionStatus);
+adminRoutes.get('/catalog-songs', superAdminController.getCatalogSongs);
+adminRoutes.post('/song-offers', superAdminController.sendSongOffer);
+adminRoutes.get('/song-requests', superAdminController.listSongRequests);
+adminRoutes.patch('/song-requests/:requestId', superAdminController.updateSongRequestStatus);
 
 export { adminRoutes };

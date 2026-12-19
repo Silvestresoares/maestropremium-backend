@@ -112,4 +112,145 @@ export class SuperAdminController {
       client.release();
     }
   }
+
+  async getCatalogSongs(req: Request, res: Response) {
+    const currentUser = req.user!;
+    const { rows } = await pool.query(
+      `SELECT id, title, artist, tone, bpm, time_signature,
+              jsonb_array_length(COALESCE(audio_files, '[]'::jsonb))::int AS audio_count,
+              created_at
+       FROM songs
+       WHERE organization_id = $1
+       ORDER BY title ASC;`,
+      [currentUser.organization_id]
+    );
+    return res.json(rows);
+  }
+
+  async sendSongOffer(req: Request, res: Response) {
+    const { sourceSongId, target, organizationIds } = req.body;
+    const currentUser = req.user!;
+
+    if (!sourceSongId) {
+      return res.status(400).json({ error: 'Selecione uma música para enviar.' });
+    }
+
+    const songRes = await pool.query(
+      `SELECT id, title, artist, tone, bpm, time_signature, chord_pro, sections, audio_files
+       FROM songs
+       WHERE id = $1 AND organization_id = $2
+       LIMIT 1;`,
+      [sourceSongId, currentUser.organization_id]
+    );
+    if (songRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Música não encontrada na sua organização.' });
+    }
+    const song = songRes.rows[0];
+
+    let targetOrgIds: string[] = [];
+    if (target === 'all') {
+      const orgsRes = await pool.query(
+        `SELECT id FROM organizations WHERE id <> $1;`,
+        [currentUser.organization_id]
+      );
+      targetOrgIds = orgsRes.rows.map((r) => String(r.id));
+    } else if (Array.isArray(organizationIds) && organizationIds.length > 0) {
+      targetOrgIds = organizationIds.map((id) => String(id)).filter((id) => id !== currentUser.organization_id);
+    }
+
+    if (targetOrgIds.length === 0) {
+      return res.status(400).json({ error: 'Nenhuma organização de destino selecionada.' });
+    }
+
+    const client = await pool.connect();
+    let sentCount = 0;
+    try {
+      await client.query('BEGIN');
+      for (const orgId of targetOrgIds) {
+        const dupCheck = await client.query(
+          `SELECT id FROM song_offers WHERE organization_id = $1 AND source_song_id = $2 AND status = 'PENDING' LIMIT 1;`,
+          [orgId, song.id]
+        );
+        if (dupCheck.rows.length > 0) continue;
+
+        await client.query(
+          `INSERT INTO song_offers (organization_id, source_song_id, title, artist, tone, bpm, time_signature, chord_pro, sections, audio_files, status)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, 'PENDING');`,
+          [
+            orgId,
+            song.id,
+            song.title,
+            song.artist || '',
+            song.tone || 'C',
+            song.bpm || 70,
+            song.time_signature || '4/4',
+            song.chord_pro || null,
+            JSON.stringify(song.sections || []),
+            JSON.stringify(song.audio_files || []),
+          ]
+        );
+        sentCount += 1;
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      console.error('Erro ao enviar ofertas de música:', err);
+      return res.status(500).json({ error: 'Erro ao enviar sugestão de música.' });
+    } finally {
+      client.release();
+    }
+
+    const { NotificationService } = await import('../../notifications/services/NotificationService');
+    const notificationService = new NotificationService();
+    for (const orgId of targetOrgIds) {
+      notificationService
+        .sendToOrganization(orgId, {
+          title: 'Nova música disponível no Tom&Ordem',
+          body: `"${song.title}" foi disponibilizada. Acesse Repertório para aceitar ou recusar.`,
+          url: '/dashboard/songs',
+        })
+        .catch(() => {});
+    }
+
+    return res.status(201).json({ sent: sentCount, targetOrganizations: targetOrgIds.length });
+  }
+
+  async listSongRequests(req: Request, res: Response) {
+    const { CryptoService } = await import('../../../shared/utils/CryptoService');
+    const { rows } = await pool.query(
+      `SELECT sr.id, sr.organization_id, o.name AS organization_name,
+              sr.title, sr.artist, sr.reference_link, sr.notes, sr.status, sr.created_at,
+              u.name AS requester_name
+       FROM song_requests sr
+       JOIN organizations o ON o.id = sr.organization_id
+       JOIN users u ON u.id = sr.user_id
+       ORDER BY CASE WHEN sr.status = 'PENDING' THEN 0 ELSE 1 END, sr.created_at DESC
+       LIMIT 100;`
+    );
+    return res.json(
+      rows.map((r) => ({
+        ...r,
+        requester_name: CryptoService.decrypt(r.requester_name),
+      }))
+    );
+  }
+
+  async updateSongRequestStatus(req: Request, res: Response) {
+    const { requestId } = req.params;
+    const { status } = req.body;
+    if (status !== 'FULFILLED' && status !== 'REJECTED' && status !== 'PENDING') {
+      return res.status(400).json({ error: 'Status inválido.' });
+    }
+    const { rows } = await pool.query(
+      `UPDATE song_requests
+       SET status = $1, updated_at = NOW()
+       WHERE id = $2
+       RETURNING *;`,
+      [status, requestId]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Pedido não encontrado.' });
+    }
+    return res.json(rows[0]);
+  }
 }
