@@ -58,7 +58,8 @@ export class EventsRepository {
                 'original_key', s.tone,
                 'tone', es.tone,
                 'capo', es.capo,
-                'position', es.position
+                'position', es.position,
+                'audio_files', s.audio_files
               ) ORDER BY es.position ASC
             )
             FROM event_songs es
@@ -123,7 +124,8 @@ export class EventsRepository {
                 'original_key', s.tone,
                 'tone', es.tone,
                 'capo', es.capo,
-                'position', es.position
+                'position', es.position,
+                'audio_files', s.audio_files
               ) ORDER BY es.position ASC
             )
             FROM event_songs es
