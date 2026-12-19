@@ -253,4 +253,114 @@ export class SuperAdminController {
     }
     return res.json(rows[0]);
   }
+
+  async extendTrial(req: Request, res: Response) {
+    const { id } = req.params;
+    const rawDays = Number(req.body?.days) || 15;
+    const days = Math.max(1, Math.min(90, Math.round(rawDays)));
+
+    const { rows } = await pool.query(
+      `UPDATE organizations
+       SET subscription_status = 'TRIAL',
+           subscription_expires_at = GREATEST(COALESCE(subscription_expires_at, NOW()), NOW()) + ($1 || ' days')::interval
+       WHERE id = $2
+       RETURNING id, name, subscription_status, subscription_expires_at;`,
+      [String(days), id]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Organização não encontrada.' });
+    }
+    return res.json(rows[0]);
+  }
+
+  async listSongOffersSummary(req: Request, res: Response) {
+    const { rows } = await pool.query(
+      `SELECT
+         COALESCE(source_song_id::text, title) AS group_key,
+         MAX(title) AS title,
+         MAX(artist) AS artist,
+         COUNT(*)::int AS total_sent,
+         SUM(CASE WHEN status = 'ACCEPTED' THEN 1 ELSE 0 END)::int AS accepted_count,
+         SUM(CASE WHEN status = 'DECLINED' THEN 1 ELSE 0 END)::int AS declined_count,
+         SUM(CASE WHEN status = 'PENDING' THEN 1 ELSE 0 END)::int AS pending_count,
+         MAX(created_at) AS last_sent_at
+       FROM song_offers
+       GROUP BY COALESCE(source_song_id::text, title)
+       ORDER BY MAX(created_at) DESC
+       LIMIT 30;`
+    );
+    return res.json(rows);
+  }
+
+  async deleteOrganization(req: Request, res: Response) {
+    const { id } = req.params;
+    const currentUser = req.user!;
+
+    if (id === currentUser.organization_id) {
+      return res.status(400).json({ error: 'Não é possível excluir sua própria organização.' });
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      const orgCheck = await client.query('SELECT id, subscription_status FROM organizations WHERE id = $1 LIMIT 1;', [id]);
+      if (orgCheck.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Organização não encontrada.' });
+      }
+      if (orgCheck.rows[0].subscription_status === 'ACTIVE') {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'Bloqueie a assinatura ativa antes de excluir a organização.' });
+      }
+
+      const superAdminCheck = await client.query(
+        `SELECT 1 FROM organization_users ou
+         JOIN users u ON u.id = ou.user_id
+         WHERE ou.organization_id = $1 AND COALESCE(u.is_super_admin, FALSE) = TRUE
+         LIMIT 1;`,
+        [id]
+      );
+      if (superAdminCheck.rows.length > 0) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'Não é possível excluir uma organização vinculada a um Super Admin.' });
+      }
+
+      const exclusiveUsersRes = await client.query(
+        `SELECT ou.user_id
+         FROM organization_users ou
+         WHERE ou.organization_id = $1
+           AND NOT EXISTS (
+             SELECT 1 FROM organization_users ou2
+             WHERE ou2.user_id = ou.user_id AND ou2.organization_id <> $1
+           );`,
+        [id]
+      );
+      const exclusiveUserIds = exclusiveUsersRes.rows.map((r) => r.user_id);
+
+      for (const tbl of ['teams', 'user_blockout_dates', 'integration_logs']) {
+        const existsRes = await client.query('SELECT to_regclass($1) AS reg;', [`public.${tbl}`]);
+        if (existsRes.rows[0]?.reg) {
+          await client.query(`DELETE FROM ${tbl} WHERE organization_id = $1;`, [id]);
+        }
+      }
+      await client.query('DELETE FROM organizations WHERE id = $1;', [id]);
+
+      if (exclusiveUserIds.length > 0) {
+        await client.query(
+          `DELETE FROM users WHERE id = ANY($1::uuid[]) AND COALESCE(is_super_admin, FALSE) = FALSE;`,
+          [exclusiveUserIds]
+        );
+      }
+
+      await client.query('COMMIT');
+      return res.status(204).send();
+    } catch (error) {
+      await client.query('ROLLBACK');
+      console.error('Erro ao excluir organização (LGPD):', error);
+      return res.status(500).json({ error: 'Erro ao excluir organização e dados vinculados.' });
+    } finally {
+      client.release();
+    }
+  }
 }
